@@ -3282,6 +3282,68 @@ async def setup_commands():
         logging.exception("set_my_commands failed")
 
 
+NO_REVIEW_HOURS = int(os.getenv("NO_REVIEW_HOURS", "48"))
+
+
+async def no_review_loop():
+    """Если покупатель закрыл заказ, но за NO_REVIEW_HOURS часов не оставил отзыв, в канал отзывов уходит пометка об этом.
+    Старые заказы при первом запуске помечаются без публикации, чтобы канал не засыпало."""
+    import aiosqlite
+    await asyncio.sleep(120)
+    first = True
+    while True:
+        try:
+            channel = reviews_channel()
+            async with aiosqlite.connect(config.DB_PATH) as db:
+                await db.execute("CREATE TABLE IF NOT EXISTS no_review_sent (order_id INTEGER PRIMARY KEY, sent_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+                cur = await db.execute(
+                    "SELECT o.order_id, o.product_name, o.price, COALESCE(u.username, u.first_name, '') FROM orders o "
+                    "LEFT JOIN users u ON u.user_id = o.user_id "
+                    "WHERE o.status = 'completed' AND datetime(o.created_at) < datetime('now', ?) "
+                    "AND o.order_id NOT IN (SELECT order_id FROM reviews) "
+                    "AND o.order_id NOT IN (SELECT order_id FROM no_review_sent) ORDER BY o.order_id",
+                    (f"-{NO_REVIEW_HOURS} hours",))
+                rows = await cur.fetchall()
+                for oid, pname, price, uname in rows:
+                    if not first and channel:
+                        who = ("@" + uname) if uname and not str(uname).startswith("@") and " " not in str(uname) else (uname or "Покупатель")
+                        try:
+                            await bot.send_message(channel, f"📭 Заказ №{oid} · {html.escape(str(pname))} · {price} ₽\n"
+                                                            f"{html.escape(str(who))} получил товар, но не оставил отзыв.")
+                        except Exception:
+                            logging.exception("не удалось отправить пометку о пропущенном отзыве")
+                            continue
+                    await db.execute("INSERT OR IGNORE INTO no_review_sent (order_id) VALUES (?)", (oid,))
+                await db.commit()
+            first = False
+        except Exception:
+            logging.exception("no_review_loop failed")
+        await asyncio.sleep(1800)
+
+
+async def keepalive_loop():
+    """Render (бесплатный тариф) усыпляет сервис через 15 минут без заходов.
+    Бот сам открывает свой публичный адрес сразу при старте и потом каждые 10 минут."""
+    url = (os.getenv("RENDER_EXTERNAL_URL") or config.SITE_URL or "").strip().rstrip("/")
+    if url and not url.startswith("http"):
+        url = "https://" + url
+    if not url or "trycloudflare.com" in url:
+        logging.warning("keepalive: нет публичного адреса Render (RENDER_EXTERNAL_URL), пинг выключен")
+        return
+    import aiohttp
+    logging.info("keepalive: пингую %s/health каждые 10 минут", url)
+    await asyncio.sleep(30)
+    while True:
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as sess:
+                async with sess.get(url + "/health", headers={"Cache-Control": "no-cache"}) as r:
+                    await r.read()
+                    logging.info("keepalive: %s", r.status)
+        except Exception as e:
+            logging.warning("keepalive: не удалось: %s", e)
+        await asyncio.sleep(600)
+
+
 async def main():
     restored = None
     try:
@@ -3323,6 +3385,8 @@ async def main():
     elif not config.SITE_URL:
         port = int(os.getenv("PORT") or os.getenv("WEB_PORT") or getattr(config, "WEB_PORT", 8080))
         asyncio.create_task(tunnel.start(port, on_tunnel_url))
+    asyncio.create_task(keepalive_loop())
+    asyncio.create_task(no_review_loop())
     await send_startup_summary(restored)
     asyncio.create_task(dbsafe.backup_loop(bot, config.DB_PATH, config.ADMIN_IDS))
     await dp.start_polling(bot)

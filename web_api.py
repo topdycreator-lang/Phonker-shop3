@@ -762,9 +762,14 @@ async def h_static(request):
     return resp
 
 
+async def h_health(request):
+    return web.Response(text="ok", headers={"Cache-Control": "no-store"})
+
+
 def build_app():
     app = web.Application(middlewares=[cors])
     app.router.add_get("/", h_index)
+    app.router.add_get("/health", h_health)
     app.router.add_get("/static/{name}", h_static)
     app.router.add_get("/{name:[A-Za-z0-9_.-]+\\.(?:css|js|png|jpg)}", h_static)  # те же файлы с корня, чтобы работали относительные пути
     app.router.add_get("/api/config", h_config)

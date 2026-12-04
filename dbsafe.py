@@ -15,8 +15,8 @@ MSK = timezone(timedelta(hours=3))
 BACKUP_PREFIX = "shop_backup_"
 REF_LANG = "eo"            # служебный язык: описание на нём обычные пользователи не видят
 REF_PREFIX = "dbref1|"
-CHECK_EVERY = 300          # проверяем базу раз в 5 минут
-QUICK_GAP = 900            # после новых заказов/отзывов копия не чаще раза в 15 минут
+CHECK_EVERY = 60           # проверяем базу раз в минуту
+QUICK_GAP = 120            # после новых заказов/отзывов копия не чаще раза в 2 минуты
 FULL_GAP = 6 * 3600        # всем админам - не реже раза в 6 часов, если что-то менялось
 
 
@@ -185,41 +185,62 @@ def restore_from_seed(db_path, seed=SEED_FILE):
         return None
 
 
+def _score(c):
+    return (c["orders"], c["users"], c["reviews"]) if c else (-1, -1, -1)
+
+
 async def restore_if_empty(bot, db_path, admin_ids):
-    """Если база пустая (хостинг стёр файл), достаём последнюю копию из Telegram.
+    """Если база пустая (хостинг стёр файл), берём САМУЮ ПОЛНУЮ копию: последнюю из Telegram или seed_shop.db,
+    смотря где данных больше. Раньше seed брался первым и затирал свежие заказы старым снимком.
     Непустую базу не трогаем никогда. Возвращает счётчики восстановленной базы или None."""
     if os.getenv("NO_DB_RESTORE") == "1":
         return None
     if not await _run(is_empty, db_path):
         return None
-    seed = await _run(restore_from_seed, db_path)
-    if seed:
-        return seed
-    refs = await load_refs(bot, admin_ids)
-    if not refs:
-        logging.info("копии базы в Telegram пока нет, восстанавливать нечего")
-        return None
+    seed_c = await _run(lambda: check_backup(SEED_FILE) if os.path.exists(SEED_FILE) else None)
+    if seed_c and seed_c["users"] == 0 and seed_c["orders"] == 0:
+        seed_c = None
+    tg_path = tg_c = tg_ts = None
+    try:
+        refs = await load_refs(bot, admin_ids)
+    except Exception:
+        logging.exception("не удалось получить ссылки на копии базы")
+        refs = []
     for ref in refs:
         tmp = os.path.join(tempfile.gettempdir(), f"restore_{int(time.time())}.db")
         try:
             await bot.download(ref["file_id"], destination=tmp)
             c = await _run(check_backup, tmp)
-            if not c or (c["users"] == 0 and c["orders"] == 0):
-                continue
-            os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
-            part = db_path + ".restoring"
-            shutil.copyfile(tmp, part)
-            os.replace(part, db_path)
-            logging.info("база восстановлена из копии Telegram: %s", c)
-            return {**c, "ts": ref["ts"]}
+            if c and not (c["users"] == 0 and c["orders"] == 0):
+                tg_path, tg_c, tg_ts = tmp, c, ref["ts"]
+                break
         except Exception:
-            logging.exception("не получилось восстановить базу из копии")
-        finally:
+            logging.exception("не получилось скачать копию базы из Telegram")
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    try:
+        use_tg = tg_c is not None and _score(tg_c) >= _score(seed_c)
+        src, c, ts = (tg_path, tg_c, tg_ts) if use_tg else (SEED_FILE, seed_c, None)
+        if not c:
+            logging.info("копий базы нет, восстанавливать нечего")
+            return None
+        os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+        part = db_path + ".restoring"
+        await _run(shutil.copyfile, src, part)
+        os.replace(part, db_path)
+        logging.info("база восстановлена из %s: %s", "Telegram" if use_tg else SEED_FILE, c)
+        return {**c, "ts": ts or int(os.path.getmtime(SEED_FILE))}
+    except Exception:
+        logging.exception("не получилось восстановить базу")
+        return None
+    finally:
+        if tg_path:
             try:
-                os.remove(tmp)
+                os.remove(tg_path)
             except OSError:
                 pass
-    return None
 
 
 # ---------- отправка копий ----------
