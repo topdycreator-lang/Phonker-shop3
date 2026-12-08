@@ -291,6 +291,7 @@ def order_wait_kb(order_id=None):
 def order_paid_admin_kb(order_id):
     b = InlineKeyboardBuilder()
     b.button(text="Товар выдан", callback_data=f"order_deliv:{order_id}")
+    b.button(text="Отменить заказ", callback_data=f"order_cancel:{order_id}")
     _site_chat_button(b, order_id, "Чат на сайте")
     b.button(text="Написать покупателю", callback_data=f"order_chat:{order_id}")
     b.adjust(1)
@@ -319,6 +320,7 @@ def admin_order_view_kb(order_id, status, delivered):
         b.button(text="Отклонить", callback_data=f"order_no:{order_id}")
     elif status == "confirmed" and not delivered:
         b.button(text="Товар выдан", callback_data=f"order_deliv:{order_id}")
+        b.button(text="Отменить заказ", callback_data=f"order_cancel:{order_id}")
     b.button(text="Написать покупателю", callback_data=f"order_chat:{order_id}")
     b.button(text="К заказам", callback_data="admin:orders")
     b.adjust(1)
@@ -396,8 +398,7 @@ def format_review_post(order_id, username, product_name,
                         price, review_text):
     return (
         f"Новый отзыв о покупке №{order_id}!\n\n"
-        f"• Покупатель: {username}\n"
-        f"• Товар: {product_name}\n"
+        f"• Товар: {product_name.split(' | ')[0]}\n"
         f"• Стоимость: {price}₽\n\n"
         f"✉️ Отзыв покупателя: {review_text}"
     )
