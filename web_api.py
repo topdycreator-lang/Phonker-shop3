@@ -22,6 +22,7 @@ from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 import config
 import database as db
 import platega
+import extras
 import admin_api
 
 SITE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
@@ -668,10 +669,14 @@ async def h_pay(request):
             return bad("Сумма после скидки должна быть больше нуля")
         promo_code = promo[0]
 
-    tag = re.sub(r"\s+", " ", str(body.get("tag") or "")).strip()[:40]
+    tag = re.sub(r"\s+", " ", str(body.get("tag") or "")).strip()[:80]
+    if not re.fullmatch(r"[^@\s|]+@[^@\s|]+\.[^@\s|]+", tag):
+        return bad("Укажи почту от игрового аккаунта")
+    if not _ctx["is_admin"](uid) and not await extras.subscribed(_ctx["bot"], uid):
+        return bad("Подпишись на канал @" + extras.CHANNEL.lstrip("@") + " и нажми ещё раз")
     name = "🛒 " + ", ".join(f"{n} ×{q}" if q > 1 else n for _p, n, _pr, q in lines)
     if tag:
-        name += f" | тег: {tag}"
+        name += f" | почта: {tag}"
     if promo_code:
         name += f" | промо: {promo_code}"
     name = name if len(name) <= 180 else name[:179] + "…"
