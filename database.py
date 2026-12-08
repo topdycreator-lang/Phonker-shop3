@@ -998,3 +998,253 @@ async def pg_get(tx_id):
         cur = await db.execute(
             "SELECT tx_id, user_id, product_id, price, promo, status, order_id "
             "FROM platega_tx WHERE tx_id = ?",
+            (tx_id,),
+        )
+        return await cur.fetchone()
+
+
+async def pg_claim(tx_id, new_status):
+    """Меняет статус только с pending - чтобы заказ не оформился дважды."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "UPDATE platega_tx SET status = ? WHERE tx_id = ? AND status = 'pending'",
+            (new_status, tx_id),
+        )
+        await db.commit()
+        return cur.rowcount > 0
+
+
+async def pg_set_order(tx_id, order_id):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("UPDATE platega_tx SET order_id = ? WHERE tx_id = ?", (order_id, tx_id))
+        await db.commit()
+
+
+async def pg_pending():
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute("SELECT tx_id FROM platega_tx WHERE status = 'pending'")
+        return [r[0] for r in await cur.fetchall()]
+
+
+
+# ---------------- Корзина ----------------
+CART_MAX_QTY = 10
+CART_MAX_LINES = 10
+
+
+async def cart_items(user_id):
+    """[(product_id, name, price, qty, stock, active)] - только существующие товары."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "SELECT p.product_id, p.name, p.price, c.qty, p.stock, p.active "
+            "FROM cart c JOIN products p ON p.product_id = c.product_id "
+            "WHERE c.user_id = ? ORDER BY c.added_at, p.product_id",
+            (user_id,),
+        )
+        return await cur.fetchall()
+
+
+async def cart_add(user_id, product_id):
+    """Возвращает 'ok', 'max_qty' или 'max_lines'."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "SELECT qty FROM cart WHERE user_id = ? AND product_id = ?", (user_id, product_id))
+        row = await cur.fetchone()
+        if row:
+            if row[0] >= CART_MAX_QTY:
+                return "max_qty"
+            await db.execute(
+                "UPDATE cart SET qty = qty + 1 WHERE user_id = ? AND product_id = ?", (user_id, product_id))
+        else:
+            cur = await db.execute("SELECT COUNT(*) FROM cart WHERE user_id = ?", (user_id,))
+            if (await cur.fetchone())[0] >= CART_MAX_LINES:
+                return "max_lines"
+            await db.execute(
+                "INSERT INTO cart (user_id, product_id, qty) VALUES (?, ?, 1)", (user_id, product_id))
+        await db.commit()
+        return "ok"
+
+
+async def cart_change(user_id, product_id, delta):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            "UPDATE cart SET qty = MIN(qty + ?, ?) WHERE user_id = ? AND product_id = ?",
+            (delta, CART_MAX_QTY, user_id, product_id),
+        )
+        await db.execute("DELETE FROM cart WHERE user_id = ? AND qty <= 0", (user_id,))
+        await db.commit()
+
+
+async def cart_remove(user_id, product_id):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("DELETE FROM cart WHERE user_id = ? AND product_id = ?", (user_id, product_id))
+        await db.commit()
+
+
+async def cart_clear(user_id):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("DELETE FROM cart WHERE user_id = ?", (user_id,))
+        await db.commit()
+
+
+async def snap_create(user_id, name, price, items):
+    """items: [(product_id, name, price, qty)]. Возвращает snap_id."""
+    import json
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "INSERT INTO cart_snaps (user_id, name, price, items) VALUES (?, ?, ?, ?)",
+            (user_id, name, price, json.dumps(items, ensure_ascii=False)),
+        )
+        await db.commit()
+        return cur.lastrowid
+
+
+async def snap_get(snap_id):
+    import json
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "SELECT snap_id, user_id, name, price, items FROM cart_snaps WHERE snap_id = ?", (snap_id,))
+        row = await cur.fetchone()
+    if not row:
+        return None
+    return {"snap_id": row[0], "user_id": row[1], "name": row[2], "price": row[3], "items": json.loads(row[4])}
+
+
+# ---------------- Очередь и профиль ----------------
+# В очереди - оплаченные заказы, которые ещё не выданы. Порядок - по номеру заказа.
+_QUEUE_WHERE = "status = 'confirmed' AND COALESCE(delivered, 0) = 0"
+
+
+async def queue_total():
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(f"SELECT COUNT(*) FROM orders WHERE {_QUEUE_WHERE}")
+        return (await cur.fetchone())[0]
+
+
+async def user_queue(user_id):
+    """[(order_id, product_name, position)] - оплаченные невыданные заказы пользователя."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            f"SELECT o.order_id, o.product_name, "
+            f"(SELECT COUNT(*) FROM orders q WHERE q.status = 'confirmed' AND COALESCE(q.delivered, 0) = 0 "
+            f" AND q.order_id <= o.order_id) "
+            f"FROM orders o WHERE o.user_id = ? AND o.{_QUEUE_WHERE} ORDER BY o.order_id",
+            (user_id,),
+        )
+        return await cur.fetchall()
+
+
+async def user_pending_orders(user_id):
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "SELECT order_id, product_name FROM orders WHERE user_id = ? AND status = 'pending' ORDER BY order_id",
+            (user_id,),
+        )
+        return await cur.fetchall()
+
+
+async def user_profile_stats(user_id):
+    """(заказов, потрачено) по оплаченным заказам."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "SELECT COUNT(*), COALESCE(SUM(price), 0) FROM orders "
+            "WHERE user_id = ? AND status IN ('confirmed', 'completed')",
+            (user_id,),
+        )
+        return await cur.fetchone()
+
+
+# ---------------- Аккаунты мини-приложения (логин, почта, пароль) ----------------
+async def account_get(user_id):
+    """(user_id, login, email) или None."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute("SELECT user_id, login, email FROM accounts WHERE user_id = ?", (user_id,))
+        return await cur.fetchone()
+
+
+async def account_user_ids():
+    """Telegram ID всех, кто зарегистрировался в мини-аппе."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute("SELECT user_id FROM accounts")
+        return [r[0] for r in await cur.fetchall()]
+
+
+async def account_by_login(login):
+    """(user_id, login, email, pass_hash) или None."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "SELECT user_id, login, email, pass_hash FROM accounts WHERE login = ?", (login.lower(),))
+        return await cur.fetchone()
+
+
+async def account_create(user_id, login, email, pass_hash):
+    """Возвращает None при успехе или 'user' / 'login' / 'email', что уже занято."""
+    login, email = login.lower(), email.lower()
+    async with aiosqlite.connect(DB_PATH) as db:
+        for col, val, tag in (("user_id", user_id, "user"), ("login", login, "login"), ("email", email, "email")):
+            cur = await db.execute(f"SELECT 1 FROM accounts WHERE {col} = ?", (val,))
+            if await cur.fetchone():
+                return tag
+        await db.execute(
+            "INSERT INTO accounts (user_id, login, email, pass_hash) VALUES (?, ?, ?, ?)",
+            (user_id, login, email, pass_hash))
+        await db.commit()
+    return None
+
+
+# ---------- чат по заказу (сайт) ----------
+async def _chat_ensure(db):
+    await db.execute(
+        "CREATE TABLE IF NOT EXISTS order_messages ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, "
+        "sender TEXT NOT NULL, text TEXT NOT NULL, created_at REAL NOT NULL)")
+    await db.execute("CREATE INDEX IF NOT EXISTS idx_om_order ON order_messages(order_id, id)")
+
+
+async def chat_add(order_id, sender, text):
+    import time as _t
+    async with aiosqlite.connect(DB_PATH) as db:
+        await _chat_ensure(db)
+        cur = await db.execute(
+            "INSERT INTO order_messages (order_id, sender, text, created_at) VALUES (?, ?, ?, ?)",
+            (order_id, sender, text, _t.time()))
+        await db.commit()
+        return cur.lastrowid
+
+
+async def chat_list(order_id, after=0, limit=200):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await _chat_ensure(db)
+        cur = await db.execute(
+            "SELECT id, sender, text, created_at FROM order_messages "
+            "WHERE order_id = ? AND id > ? ORDER BY id LIMIT ?", (order_id, after, limit))
+        return await cur.fetchall()
+
+
+async def chat_recent(limit=30):
+    """Последние чаты по заказам: заказ, кто написал последним, текст, товар, статус, покупатель."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        await _chat_ensure(db)
+        cur = await db.execute(
+            "SELECT m.order_id, m.sender, m.text, m.created_at, o.product_name, o.status, u.username, o.user_id "
+            "FROM order_messages m "
+            "JOIN (SELECT order_id, MAX(id) mid FROM order_messages GROUP BY order_id) x ON x.mid = m.id "
+            "JOIN orders o ON o.order_id = m.order_id "
+            "LEFT JOIN users u ON u.user_id = o.user_id "
+            "ORDER BY m.id DESC LIMIT ?", (limit,))
+        return await cur.fetchall()
+
+
+async def reviews_list(offset=0, limit=20):
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "SELECT review_id, username, product_name, text, photo IS NOT NULL AND photo != '', created_at "
+            "FROM reviews ORDER BY review_id DESC LIMIT ? OFFSET ?", (limit, offset))
+        return await cur.fetchall()
+
+
+async def review_photo(review_id):
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute("SELECT photo FROM reviews WHERE review_id = ?", (review_id,))
+        r = await cur.fetchone()
+        return r[0] if r else None
