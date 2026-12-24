@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 
@@ -9,6 +10,10 @@ BASE_URL = "https://app.platega.io"
 
 
 class PlategaError(Exception):
+    pass
+
+
+class PlategaTemporary(PlategaError):
     pass
 
 
@@ -49,6 +54,17 @@ def _headers():
 
 
 async def _request(method, path, body=None):
+    # 502/503 и обрыв соединения у Platega обычно временные: пробуем до 3 раз
+    for attempt in range(3):
+        try:
+            return await _request_once(method, path, body)
+        except (PlategaTemporary, aiohttp.ClientConnectorError):
+            if attempt == 2:
+                raise
+            await asyncio.sleep(2)
+
+
+async def _request_once(method, path, body=None):
     global _blocked
     if _blocked:
         raise PlategaError(f"Platega остановлена до перезапуска: {_blocked}")
@@ -62,7 +78,8 @@ async def _request(method, path, body=None):
             if resp.status != 200:
                 if "limit" in text.lower():
                     raise PlategaLimit(LIMIT_TEXT.format(m=cfg("PLATEGA_MAX_AMOUNT", 20000)))
-                raise PlategaError(f"HTTP {resp.status}: {text[:300]}")
+                err = PlategaTemporary if resp.status in (502, 503) else PlategaError
+                raise err(f"HTTP {resp.status}: {text[:300]}")
             try:
                 return json.loads(text)
             except ValueError:
