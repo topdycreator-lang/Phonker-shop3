@@ -6,9 +6,9 @@ if [ -f .env ]; then
   . ./.env
   set +a
 fi
-export WEB_PORT=1230
+export WEB_PORT="${WEB_PORT:-1230}"
 # PORT задаётся хостингом, если он нужен; локально используем 1230.
-if [ -z "${PORT:-}" ]; then export PORT=1230; fi
+if [ -z "${PORT:-}" ]; then export PORT="$WEB_PORT"; fi
 if [ -z "${BOT_TOKEN:-}" ]; then
   echo "BOT_TOKEN не задан. Скопируй .env.example в .env и заполни его."
   exit 1
