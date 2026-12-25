@@ -48,10 +48,10 @@ function open(drops){
  el('div','cfx-grid',root).setAttribute('aria-hidden','true');el('div','cfx-rays',root).setAttribute('aria-hidden','true');var panel=el('div','cfx-panel',root),brand=el('div','cfx-brand',panel);brand.append('PHONKER SHOP • ');el('b','',brand).textContent='PASS CASE';
  var title=el('h2','cfx-title',panel);title.id='cfx-title';title.setAttribute('aria-live','polite');
  var stage=el('div','cfx-stage',panel),note=el('p','cfx-note',panel),btn=el('button','cfx-action',panel);btn.type='button';
- var n=0,phase='ready',generation=0,anims=[],timers=[],waiters=[],reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ var n=0,phase='ready',generation=0,anims=[],timers=[],waiters=[],focusFrame=0,reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
  function paint(c){root.style.setProperty('--c',c)}
  function play(node,frames,opts){if(reduced||!node.animate)return Promise.resolve();var a=node.animate(frames,opts);anims.push(a);return a.finished.catch(function(){})}
- function stop(){anims.forEach(function(a){try{a.cancel()}catch(e){}});anims=[];timers.forEach(clearTimeout);timers=[];waiters.forEach(function(r){r()});waiters=[]}
+ function stop(){if(focusFrame&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(focusFrame);focusFrame=0;anims.forEach(function(a){try{a.cancel()}catch(e){}});anims=[];timers.forEach(clearTimeout);timers=[];waiters.forEach(function(r){r()});waiters=[]}
  function flash(){if(reduced)return;var f=el('div','cfx-flash',root);play(f,[{opacity:.55},{opacity:0}],{duration:280,fill:'forwards'}).then(function(){f.remove()})}
  function confetti(){if(reduced)return;for(var i=0;i<30;i++){var k=el('i','cfx-confetti',stage),a=(i/30)*Math.PI*2,r=80+Math.random()*125,x=Math.cos(a)*r,y=Math.sin(a)*r;k.style.background=[T[rewards[n]][1],'#fff','#1ee482','#ffd23f','#ff7951'][i%5];play(k,[{transform:'translate(0,0) rotate(0deg)',opacity:1},{transform:'translate('+x+'px,'+(y-55)+'px) rotate(310deg)',opacity:1,offset:.55},{transform:'translate('+x*1.1+'px,'+(y+130)+'px) rotate(660deg)',opacity:0}],{duration:1100+Math.random()*500,easing:'ease-out',fill:'forwards'}).then((function(p){return function(){p.remove()}})(k))}}
  function ready(){generation++;stop();phase='ready';stage.replaceChildren();paint('#ffd23f');title.textContent='PASS CASE';note.textContent=(rewards.length>1?'Кейс '+(n+1)+' из '+rewards.length+' • ':'')+'Шансы равные: по 33,3% на каждый пасс';
@@ -67,7 +67,25 @@ function open(drops){
   for(var i=0;i<stopAt+4;i++){var name=i===stopAt?rewards[n]:K[(i+offset)%3],card=el('div','cfx-card',track),m=el('img','',card);card.style.setProperty('--r',T[name][1]);m.src=src(name);m.alt=name;el('span','',card).textContent=name}
   var first=track.children[0],step=track.children[1].offsetLeft-first.offsetLeft,half=first.offsetWidth/2,from=-(startAt*step+half),to=-(stopAt*step+half);track.style.transform='translate3d('+from+'px,0,0)';
   var duration=3100;[180,360,560,780,1040,1350,1750,2220,2750].forEach(function(ms){timers.push(setTimeout(function(){if(g===generation)haptic('selection')},ms))});
-  await play(track,[{transform:'translate3d('+from+'px,0,0)'},{transform:'translate3d('+to+'px,0,0)'}],{duration:duration,easing:'cubic-bezier(.08,.69,.15,1)',fill:'forwards'});if(g!==generation)return;track.style.transform='translate3d('+to+'px,0,0)';
+  // Synchronize the small card focus effect with the reel's eased progress.
+  // Update only the closest cards; the arrow and server-selected stop stay fixed.
+  var focused=[];
+  function highlight(progress){
+   progress=Math.max(0,Math.min(1,progress));var pos=startAt+(stopAt-startAt)*progress, next=[];
+   for(var j=Math.max(0,Math.floor(pos)-1);j<=Math.min(track.children.length-1,Math.ceil(pos)+1);j++){
+    var near=Math.max(0,1-Math.abs(j-pos));if(!near)continue;
+    var card=track.children[j],scale=1+.17*near,tilt=-8*near*(1-Math.pow(progress,6));
+    card.style.transform='scale('+scale.toFixed(3)+') rotate('+tilt.toFixed(2)+'deg)';next.push(card);
+   }
+   focused.forEach(function(card){if(next.indexOf(card)<0)card.style.transform=''});focused=next;
+  }
+  highlight(0);
+  var spin=play(track,[{transform:'translate3d('+from+'px,0,0)'},{transform:'translate3d('+to+'px,0,0)'}],{duration:duration,easing:'cubic-bezier(.08,.69,.15,1)',fill:'forwards'});
+  var motion=anims[anims.length-1];
+  if(!reduced&&typeof requestAnimationFrame==='function'&&motion&&motion.effect&&motion.effect.getComputedTiming){
+   (function syncFocus(){if(g!==generation||phase!=='reel')return;var progress=motion.effect.getComputedTiming().progress;if(typeof progress==='number')highlight(progress);if(progress!==1)focusFrame=requestAnimationFrame(syncFocus)}());
+  }
+  await spin;if(g!==generation)return;if(focusFrame&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(focusFrame);focusFrame=0;highlight(1);track.style.transform='translate3d('+to+'px,0,0)';
   await new Promise(function(resolve){waiters.push(resolve);timers.push(setTimeout(resolve,220))});if(g===generation)reveal();
  }
  function reveal(){if(phase==='reward'||phase==='closed')return;generation++;stop();phase='reward';var name=rewards[n];paint(T[name][1]);stage.replaceChildren();title.textContent=name+'!';note.textContent='Пасс уже записан в твой заказ';
