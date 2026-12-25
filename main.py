@@ -414,6 +414,26 @@ router.message.outer_middleware(track_user_message)
 router.callback_query.outer_middleware(track_user_callback)
 
 
+async def require_sub(handler, event, data):
+    """Без подписки на канал бот не отвечает. Оплату, /start и отзывы пропускаем."""
+    user = event.from_user
+    msg = getattr(event, "message", event)
+    cb = getattr(event, "data", "") or ""
+    text = getattr(event, "text", "") or ""
+    if (msg is None or msg.chat.type != "private" or is_admin(user.id)
+            or getattr(event, "successful_payment", None) or text.startswith("/start")
+            or cb == "check_sub" or cb.startswith("review")
+            or await extras.subscribed(bot, user.id)):
+        return await handler(event, data)
+    if cb:
+        await event.answer("Сначала подпишись на канал", show_alert=True)
+    await bot.send_message(user.id, extras.sub_text(), reply_markup=sub_kb())
+
+
+router.message.outer_middleware(require_sub)
+router.callback_query.outer_middleware(require_sub)
+
+
 WELCOME_IMAGE = "assets/welcome.jpg"
 GAME_IMAGE = "assets/choose_game.jpg"
 WELCOME_TEXT = (
