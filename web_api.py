@@ -24,6 +24,7 @@ import database as db
 import platega
 import extras
 import admin_api
+import theme_vote
 
 SITE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
 MAX_QTY = 10
@@ -776,7 +777,7 @@ def build_app():
     app.router.add_get("/", h_index)
     app.router.add_get("/health", h_health)
     app.router.add_get("/static/{name}", h_static)
-    app.router.add_get("/{name:[A-Za-z0-9_.-]+\\.(?:css|js|png|jpg)}", h_static)  # те же файлы с корня, чтобы работали относительные пути
+    app.router.add_get("/{name:[A-Za-z0-9_.-]+\\.(?:css|js|png|jpg|jpeg|webp)}", h_static)  # те же файлы с корня, чтобы работали относительные пути
     app.router.add_get("/api/config", h_config)
     app.router.add_get("/api/catalog", h_catalog)
     app.router.add_get("/api/me", h_me)
@@ -797,6 +798,7 @@ def build_app():
     app.router.add_post("/api/pay", h_pay)
     app.router.add_get("/api/pay/{tx}", h_pay_status)
     admin_api.setup(app, auth_user, _ctx)
+    theme_vote.setup(app, auth_user, user_card, _ctx, os.getenv("THEME_VOTE_DB") or str(config.DB_PATH) + ".theme-vote.sqlite3")
     app.router.add_route("OPTIONS", "/{tail:.*}", lambda r: web.Response(status=204))
     return app
 

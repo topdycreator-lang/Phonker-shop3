@@ -1,0 +1,79 @@
+/* V23 | Blender studio and detent motion; no audio. */
+#feature-picture{background:#10291b!important;overflow:hidden}
+#feature-picture .v23-studio{position:absolute;inset:0;pointer-events:none;z-index:0;background:#10291b;overflow:hidden}
+.v23-studio img{width:100%;height:100%;object-fit:cover;opacity:.76;image-rendering:pixelated;display:block;position:absolute;inset:0}
+.v23-studio:after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,transparent 6%,#081d1144 58%,#08180d99 100%);pointer-events:none}
+#feature-picture .feature-type{z-index:1!important;opacity:.27!important;pointer-events:none}
+#orbit-stage{z-index:2!important}
+#feature-picture[data-kind=case] .v23-studio:after{background:radial-gradient(ellipse at center,#1e6b2220,transparent 58%,#05170ea0)}
+#feature-picture[data-kind=plus] .v23-studio:after{background:radial-gradient(ellipse at center,#69bba32a,transparent 58%,#05170e90)}
+#feature-picture[data-kind=bundle] .v23-studio:after{background:radial-gradient(ellipse at center,#dfb84132,transparent 58%,#05170e90)}
+#feature-picture[data-kind=basic] .v23-studio:after{background:radial-gradient(ellipse at center,#72ed5d22,transparent 58%,#05170e90)}
+:root[data-bg-fx=off] .v23-studio{display:none!important}
+#feature-picture .v23-studio .v23-motion{display:none}
+#feature-picture.v23-active:not(.outside-view):not(.scrolling) .v23-studio .v23-motion{display:block}
+#feature-picture.v23-active:not(.outside-view):not(.scrolling) .v23-studio .v23-still{display:none}
+[data-motion=off] #feature-picture .v23-studio .v23-motion{display:none!important}
+[data-motion=off] #feature-picture .v23-studio .v23-still{display:block!important}
+.v23-perks{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px;align-items:center}
+.v23-perks span{display:inline-flex;align-items:center;gap:5px;font:650 11px/1.26 var(--f,system-ui);border-radius:8px;padding:5px 8px;background:#d6e9a01a;color:inherit;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 22%,transparent);max-width:100%}
+.v23-perks i{width:4px;height:4px;display:inline-block;background:currentColor;border-radius:50%;flex:none}
+.feature-info .v23-perks{margin:8px 0 13px;color:inherit}
+#grid .v23-perks{min-height:26px;color:var(--market-text)}
+#grid .item-art{overflow:hidden}
+.v23-dial-control{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:11px;color:var(--mute);margin:7px 0 0}
+.v23-dial-control button{padding:7px 12px;border-radius:999px;border:1px solid var(--market-line);background:var(--market-soft);color:var(--market-text);font:700 11px var(--f);cursor:pointer}
+.v23-dial-control button[aria-pressed=true]{background:var(--market-accent);color:var(--market-ink)}
+#feature-picture .orbit-model-canvas{transform-origin:center}
+.orbit-product.front .orbit-model-canvas{filter:drop-shadow(0 3px 4px #0005)}
+[data-motion=on] #grid .item .item-art img{transition:transform .28s cubic-bezier(.2,.8,.2,1)!important}
+@media(hover:hover) and (pointer:fine){[data-motion=on] #grid .item:hover .item-art img{transform:translateY(-3px) rotate(-2deg) scale(1.05)!important}}
+[data-motion=on] #grid .item .item-art:active img{transform:scale(.94)!important}
+[data-motion=on] .feat.v23-seen .feat-icon{animation:v23-pop-icon .65s cubic-bezier(.2,.8,.2,1) both}
+@keyframes v23-pop-icon{0%{transform:scale(.72) rotate(-10deg)}65%{transform:scale(1.1) rotate(3deg)}100%{transform:scale(1) rotate(0)}}
+@media(prefers-reduced-motion:reduce){#feature-picture .v23-studio .v23-motion{display:none!important}#feature-picture .v23-studio .v23-still{display:block!important}#grid .item .item-art img,.feat .feat-icon{animation:none!important;transition:none!important}}
+html,body{overflow-x:clip}
+#orbit-switcher,.v23-dial-control,.market-feature,.feature-info,#grid,.item{min-width:0;max-width:100%}
+#grid .v23-perks span{white-space:normal;overflow-wrap:anywhere}
+.v23-dial-control{justify-content:flex-end;flex-wrap:wrap}
+.v23-dial-control span{margin-right:auto;flex:1}
+.v23-dial-control button{flex:0 0 auto}
+.v23-dial-control button:disabled{opacity:.5}
+#v17-poll .v17-poll-cards{min-width:0;max-width:100%;overflow:hidden}
+#v17-poll .v17-poll-cards>*{min-width:0;max-width:100%}
+dialog:not([open]){display:none!important}
+#v17-poll .v17-poll-cards{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+/* Model: Round serving tray (Restaurant Kitchen and Dining Room), 3DAssets.dev, CC0 1.0; recolored & detailed for Phonker. */
+.orbit-disc.real-tray{left:4%!important;right:4%!important;top:40%!important;height:50%!important;background:none!important;box-shadow:none!important;border-radius:0!important;overflow:visible!important;pointer-events:none;z-index:1}.orbit-disc.real-tray::before,.orbit-disc.real-tray::after{display:none!important}.tray-model-ps1{width:100%;height:100%;display:block;image-rendering:pixelated!important;image-rendering:crisp-edges;pointer-events:none;filter:none!important;object-fit:fill}.feature-picture[data-count="2"] .orbit-disc.real-tray{left:13%!important;right:13%!important;top:42%!important;height:46%!important}
+#grid .item-art img{object-fit:contain!important;max-width:96%!important;max-height:100%!important}
+.orbit-disc.real-tray{left:8%!important;right:8%!important;top:44%!important;height:45%!important;}
+.feature-picture[data-count="2"] .orbit-disc.real-tray{left:14%!important;right:14%!important;top:46%!important;height:40%!important}
+#orbit-stage .orbit-product{max-width:235px!important;max-height:182px!important}
+#orbit-stage .orbit-product.front{z-index:51!important}
+#orbit-stage .orbit-product .orbit-model-canvas{image-rendering:pixelated}
+@media(max-width:440px){#orbit-stage .orbit-product{max-width:143px!important;max-height:136px!important}}
+/* Keep selected details and action controls readable and stable on compact screens. */
+.feature-info{min-width:0}.feature-buyrow{gap:8px;flex-wrap:wrap}
+#grid .item-art{min-height:110px}.v23-perks{min-width:0}
+[data-theme=light] #grid .price,[data-theme=light] #grid .price small{color:#304d22!important}
+.feature-picture .feature-type{opacity:.18!important}
+
+/* V25: same Blender studio over the entire responsive showcase. No 72%-width image clipping. */
+#feature-picture .v23-studio{
+ position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
+ max-width:none!important;max-height:none!important;margin:0!important;transform:none!important;
+ background-color:#10291b!important;background-image:var(--studio-still)!important;
+ background-position:center!important;background-size:cover!important;background-repeat:no-repeat!important;
+ image-rendering:pixelated!important;overflow:hidden!important;border-radius:inherit!important;
+}
+#feature-picture.v23-active:not(.outside-view):not(.scrolling) .v23-studio{background-image:var(--studio-motion)!important}
+[data-motion=off] #feature-picture .v23-studio{background-image:var(--studio-still)!important}
+#feature-picture .v23-studio:after{background:linear-gradient(180deg,#10291b10 0%,transparent 38%,#10291b18 60%,#10291b 100%),radial-gradient(ellipse at 50% 40%,transparent 35%,#10291b6b 100%)!important}
+[data-bg-fx=off] #feature-picture .v23-studio{display:none!important}
+@media(prefers-reduced-motion:reduce){#feature-picture .v23-studio{background-image:var(--studio-still)!important}}
+
+/* Two equal vote columns, including both live counts. */
+#design-poll-dialog .poll-options{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#design-poll-dialog .poll-options button{min-width:0;display:grid;grid-template-rows:auto auto auto;gap:7px;align-items:start;white-space:normal}
+#design-poll-dialog .vote-score{display:block;color:#ffdd7c;font-size:13px;font-weight:800;line-height:1.35}
+#design-poll-dialog .poll-options img{max-width:100%;width:100%;height:auto;object-fit:cover}

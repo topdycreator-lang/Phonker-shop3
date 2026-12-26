@@ -28,6 +28,7 @@ import database as db
 import platega
 import extras
 import web_api
+import theme_vote_bot
 import tunnel
 import premium
 import dbsafe
@@ -95,6 +96,14 @@ def admin_ids():
 
 def is_admin(user_id):
     return user_id in config.ADMIN_IDS or user_id in ADMIN_CACHE
+
+
+_theme_show, _theme_release = theme_vote_bot.install(
+    router,
+    database_path=os.getenv("THEME_VOTE_DB") or str(config.DB_PATH) + ".theme-vote.sqlite3",
+    admin_ids=admin_ids, is_admin=is_admin, list_recipients=db.all_user_ids,
+    site_url=lambda: "https://phonkershop.com/",
+)
 
 
 def state_for(user_id):
@@ -469,6 +478,9 @@ async def cb_check_sub(call):
 @router.message(CommandStart(deep_link=True))
 async def cmd_start_link(message, command):
     arg = command.args or ""
+    if arg == "design":
+        await _theme_show(message)
+        return
     if arg.startswith("login_"):
         await db.get_or_create_user(message.from_user.id, message.from_user.username)
         ok = web_api.bind_login(arg[6:], message.from_user.id)
@@ -3258,6 +3270,7 @@ async def do_admin_add(message, state):
              BotCommand(command="profile", description="Профиль"),
              BotCommand(command="orders", description="Статус заказа"),
              BotCommand(command="queue", description="Очередь"),
+            BotCommand(command="design", description="Голосование за дизайн"),
              BotCommand(command="admin", description="Админка")],
             scope=BotCommandScopeChat(chat_id=uid),
         )
@@ -3379,13 +3392,15 @@ async def setup_commands():
             BotCommand(command="profile", description="Профиль"),
             BotCommand(command="orders", description="Статус заказа"),
             BotCommand(command="queue", description="Очередь"),
+            BotCommand(command="design", description="Голосование за дизайн"),
         ]
         await bot.set_my_commands(user_commands)
         await apply_menu_button()
         for admin_id in admin_ids():
             try:
                 await bot.set_my_commands(
-                    user_commands + [BotCommand(command="admin", description="Админка")],
+                    user_commands + [BotCommand(command="admin", description="Админка"),
+                                     BotCommand(command="design_announce", description="Рассылка о дизайне")],
                     scope=BotCommandScopeChat(chat_id=admin_id),
                 )
             except Exception:
@@ -3531,6 +3546,7 @@ async def main():
                             bot_link=bot_link, apply_status=apply_platega_status, publish_review=publish_review,
                             deliver_order=deliver_order, send_notice=send_post_pay_notice,
                             broadcast_start=broadcast_start, invoice_link=make_invoice_link, broadcast_status=lambda: dict(BCAST))
+        await _theme_release(bot, auto=os.getenv("DESIGN_POLL_ANNOUNCE_ON_RELEASE", "1") == "1")
     except Exception:
         logging.exception("не удалось запустить веб-сервер")
     cf_token = tunnel.named_token()

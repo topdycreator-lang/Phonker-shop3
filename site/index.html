@@ -3,23 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Phonker Shop — донат в игры</title>
+<title>Phonker Shop - донат в игры</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Unbounded:wght@600;800&display=swap" rel="stylesheet">
 <script>window.PHONKER_API="";/* адрес бота, если сайт лежит отдельно от бота, например "https://bot.example.com"; пусто = тот же домен */</script>
-<link rel="stylesheet" href="style.css?v=20261225-8">
+<link rel="stylesheet" href="style.css?v=26">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="logo.png">
-</head>
+<link rel="stylesheet" href="release-style.css?v=26">
+<link rel="stylesheet" href="enhance.css?v=26"><link rel="stylesheet" href="motion-v24.css?v=26"></head>
 <body>
 <canvas id="c"></canvas>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage id="map" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="46" xChannelSelector="R" yChannelSelector="B"/></filter></svg>
 
 <header><div class="nav glass">
   <a class="logo" href="#top"><b><span class="lp">P</span><img src="logo.png" alt="" onerror="this.remove()" onload="this.previousSibling.style.display='none'"></b><span>PHONKER <em>SHOP</em></span></a>
-  <nav class="links" id="links"><a href="#top">Главная</a><a href="#games">Каталог</a><a href="#faq">Вопросы</a><a href="#help">Поддержка</a></nav>
+  <nav class="links" id="links"><a href="#top" class="selected">Главная</a><a href="#games">Каталог</a><a href="#help">Поддержка</a></nav>
   <button class="ib" onclick="theme()" aria-label="Тема"><i data-ic="sun" id="ti"></i></button>
-  <button class="ib" onclick="panel('cart')" aria-label="Корзина"><i data-ic="cart"></i><small id="cnt">0</small></button>
+  <button class="ib market-cart" onclick="panel('cart')" aria-label="Корзина"><i data-ic="cart"></i><span>Корзина</span><small id="cnt">0</small></button>
   <button class="me" onclick="panel('prof')"><div class="av" id="av1"></div><span id="nm1">Гость</span></button>
 </div></header>
 
@@ -33,14 +34,9 @@
 </nav>
 
 <main class="wrap" id="top">
-  <div class="hero">
-    <span class="tag glass">Быстро · Дёшево · Надёжно</span>
-    <h1>Донат в игры<br>без <em>переплат</em></h1>
-    <p>Гемы, пассы и особые акции для Brawl Stars, Clash Royale и Clash of Clans. Оплата рублями, в том числе через СБП.</p>
-  </div>
-
-  <section class="spotlight" id="spotlight"><div><span class="spot-kicker">Brawl Stars · Pass Case</span><h2>Pass Case<span style="color:var(--gold)"> 3D</span></h2><p>Обновлённая 3D-анимация открытия сундука. Награду определяет сервер; результат отображается после подтверждения заказа.</p><div class="spot-actions"><button class="btn main" type="button" id="spot-catalog">Каталог пассов →</button></div></div><div class="spot-display" aria-hidden="true"></div></section><div class="quickbar"><div class="quick-search"><input class="inp" id="quick-search" type="search" placeholder="Поиск по играм и товарам" aria-label="Поиск товаров" autocomplete="off"></div><button class="btn gl" id="fav-btn" type="button">♡ Избранное</button></div><div class="quick-results" id="quick-results" aria-live="polite"></div>
-  <section id="games"><h2>Выбери игру</h2><p class="sub">Откроем актуальные цены и товары.</p><div class="games" id="gamesBox"></div></section>
+<div class="appearance-switch"><strong>Оформление</strong><div class="style-tabs" role="group" aria-label="Стиль интерфейса"><button type="button" data-style-choice="md3" aria-pressed="true">MD3</button><button type="button" data-style-choice="glass" aria-pressed="false">Жидкое стекло</button></div></div><div class="market-intro"><div class="market-kicker"><span class="market-dot"></span> BRAWL STARS · CLASH ROYALE · CLASH OF CLANS</div><h1>Пассы <em>и гемы</em></h1><div class="market-actions"><a class="btn main" href="#games">Смотреть каталог <span aria-hidden="true">→</span></a><a class="btn gl" href="#games" onclick="bn('bs','Гемы')">Гемы</a></div></div>
+<div id="orbit-switcher"><div class="orbit-game-tabs" role="group" aria-label="Игра витрины"><button type="button" data-orbit-game="bs" aria-pressed="true">Brawl Stars</button><button type="button" data-orbit-game="cr" aria-pressed="false">Clash Royale</button><button type="button" data-orbit-game="coc" aria-pressed="false">Clash of Clans</button></div><div class="orbit-categories" id="orbit-cats" role="group" aria-label="Категория витрины"></div></div><section class="market-feature" id="spotlight" aria-label="Популярные товары"><div class="feature-picture" id="feature-picture" data-kind="case"><div class="feature-type" id="feature-type" aria-hidden="true">PASS CASE<br>PASS CASE<br>PASS CASE</div><div class="feature-overline"><span><b>5</b> товаров <span id="feature-counter">01 / 05</span></span><span id="feature-badge">от <b>299 ₽</b></span></div><div id="orbit-stage" role="group" aria-label="Круговая витрина" tabindex="0"><div class="orbit-disc" id="orbit-disc" aria-hidden="true"></div><span class="orbit-hint">Потяни, чтобы повернуть витрину</span></div><button id="feature-prev" class="feature-arrow prev" type="button" aria-label="Предыдущий товар">←</button><button id="feature-next" class="feature-arrow next" type="button" aria-label="Следующий товар">→</button><div class="feature-bottom"><span id="feature-art-name">Pass Case</span><b id="feature-art-price">359 ₽</b><button id="spot-preview" hidden type="button" class="feature-preview">3D-анимация</button></div></div><div class="feature-info"><div class="feature-meta"><span id="feature-tag">ПАССЫ · ХИТ</span><span class="feature-game">Brawl Stars</span></div><h2 id="feature-name">Pass Case</h2><p id="feature-description"></p><div class="feature-buyrow"><b id="feature-price">359 ₽</b><button class="market-buy" id="feature-add" type="button">В корзину <span aria-hidden="true">＋</span></button></div><div class="feature-nav"><div id="feature-dots" aria-label="Товары витрины"></div><button id="spot-catalog" type="button" class="feature-catalog">В каталог →</button></div></div><div class="spot-display" hidden aria-hidden="true"></div></section><div class="quickbar"><div class="quick-search"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input class="inp" id="quick-search" type="search" placeholder="Поиск по играм и товарам" aria-label="Поиск товаров" autocomplete="off"></div><button class="btn gl" id="fav-btn" type="button">♡ Избранное</button></div><div class="quick-results" id="quick-results" aria-live="polite"></div>
+  <section id="games"><h2>Каталог товаров</h2><p class="sub">Выбери игру и категорию товаров.</p><div class="games" id="gamesBox"></div></section>
 
   <section id="shop">
     <div class="top"><button class="back glass" onclick="home()">Назад</button><h2 id="gt" style="margin:0;display:flex;align-items:center;gap:12px"></h2></div>
@@ -49,7 +45,6 @@
 
   <div class="hero hero2">
     <a class="btn gl" style="margin-left:0" href="https://t.me/PhonkerOt" target="_blank" rel="noopener" onclick="openReviews();return false">Отзывы</a>
-    <div class="stats"><div class="glass"><b>1000+</b><span>отзывов</span></div><div class="glass"><b>24/7</b><span>без выходных</span></div><div class="glass"><b>3</b><span>игры в каталоге</span></div></div>
     <div class="feats">
       <div class="feat glass"><b>Быстрая выдача</b><span>Обычно в течение нескольких минут после оплаты</span></div>
       <div class="feat glass"><b>Без пароля</b><span>Пароль от аккаунта не нужен и мы его не просим</span></div>
@@ -60,7 +55,7 @@
 
   <!-- БАННЕРЫ: положи картинку в папку site (например banner-passcase.webp) - подхватится по data-img автоматически -->
   <div class="banners">
-    <div class="bn glass" data-img="banner-passcase.webp" onclick="bn('bs','Пассы')"><small>Новинка · Brawl Stars</small><h3>Pass Case — 359 ₽</h3><span>Brawl Pass, Plus или Pro, шанс у каждого 33,3%. 5 способов выдачи →</span></div>
+    <div class="bn glass" onclick="bn('bs','Пассы')"><small>Новинка · Brawl Stars</small><h3>Pass Case</h3><span>Brawl Pass, Plus или Pro. Смотреть в каталоге →</span></div>
     <div class="bn glass" onclick="bn('bs','Пассы')"><small>Пассы</small><h3>Brawl Pass, Plus и Pro Pass</h3><span>Смотреть →</span></div>
     <div class="bn glass" onclick="bn('bs','Гемы')"><small>Гемы</small><h3>Гемы для всех игр</h3><span>Смотреть →</span></div>
     <div class="bn glass" onclick="bn('cr','Пассы')"><small>Clash Royale</small><h3>Pass Royale и гемы</h3><span>Смотреть →</span></div>
@@ -79,7 +74,7 @@
 
   <section id="help"><div class="cta glass"><h2>Нужна помощь?</h2><p class="sub">Поддержка поможет по заказу, оплате и любым вопросам.</p>
     <a class="btn main" href="https://t.me/Phonker_sup" target="_blank" rel="noopener">Написать в поддержку</a></div></section>
-  <footer><p>© Phonker Shop · <a href="https://telegra.ph/Polzovatelskoe-soglashenie-09-28-39" target="_blank" rel="noopener">Соглашение</a> · <a href="https://telegra.ph/Politika-konfidencialnosti-09-28-107" target="_blank" rel="noopener">Конфиденциальность</a> · <a href="https://telegra.ph/Proverka-akkaunta-pered-pokupkoj-09-29-4" target="_blank" rel="noopener">Проверка аккаунта</a></p></footer>
+  <footer><p>© Phonker Shop · <a href="https://telegra.ph/Polzovatelskoe-soglashenie-09-28-39" target="_blank" rel="noopener">Соглашение</a> · <a href="https://telegra.ph/Politika-konfidencialnosti-09-28-107" target="_blank" rel="noopener">Политика конфиденциальности</a> · <a href="https://telegra.ph/Proverka-akkaunta-pered-pokupkoj-09-29-4" target="_blank" rel="noopener">Проверка аккаунта</a></p></footer>
 </main>
 
 <div class="shade" id="shade" onclick="panel()"></div>
@@ -141,11 +136,15 @@
 
 <div class="cs" id="cs" data-ph="" data-m=""><canvas id="cscv"></canvas><button class="cs-snd glass" id="cssnd" onclick="csSnd()" aria-label="Звук"></button><div class="cs-box glass"><span class="cs-kick">Pass Case</span><h3 id="cst"></h3><p id="csp"></p><div class="cs-stage" id="csst"></div><div class="cs-res" id="csres"></div><button class="btn main cs-ok" id="csok" onclick="csClose()">Забрать</button><button class="cs-skip" id="csskip" onclick="csSkip()">Пропустить</button></div></div>
 <script src="images.js"></script>
-<script src="a2hs.js"></script>
+
 <script src="codelogin.js"></script>
 <script src="chat.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=20261225-8"></script>
-<script src="casefx.js?v=20261225-8"></script>
-</body>
+<script src="orbit-assets.js?v=26"></script>
+<script src="app.js?v=26"></script>
+<script src="casefx.js?v=26"></script>
+<script src="glass-controls.js?v=26"></script>
+<script src="theme-vote-client.js?v=26"></script>
+<script src="release-orbit.js?v=26"></script>
+<script src="enhance.js?v=26"></script><script src="tray-v24.js?v=26"></script><script src="motion-v24.js?v=26"></script></body>
 </html>
