@@ -24,9 +24,10 @@ def format_score(counts):
 
 
 class DesignPoll:
-    def __init__(self, path, clock=time.time, fixed_start=None):
+    def __init__(self, path, clock=time.time, fixed_start=None, retired=False):
         self.path, self.clock = str(path), clock
         self.fixed_start = fixed_start
+        self.retired = retired
         self.send_lock = asyncio.Lock()
 
     def _conn(self):
@@ -59,12 +60,17 @@ class DesignPoll:
     def _state(self, conn, uid, admins):
         start, end, winner = conn.execute("SELECT starts_at,ends_at,winner FROM design_poll WHERE id=1").fetchone()
         counts = self._score(conn)
-        if int(self.clock()) >= end and winner is None:
+        if self.retired:
+            # Owner closed the poll early. Keep the original deadline, votes and outbox for audit.
+            if winner != 'md3':
+                conn.execute("UPDATE design_poll SET winner='md3' WHERE id=1")
+            winner = 'md3'
+        elif int(self.clock()) >= end and winner is None:
             winner = "glass" if counts["glass"] > counts["md3"] else "md3"
             conn.execute("UPDATE design_poll SET winner=? WHERE id=1", (winner,))
             self._queue(conn, "final", admins, f"Голосование за дизайн завершено.\n{format_score(counts)}\nПобедитель: {CHOICES[winner]}"+("\nПри равенстве остаётся новый дизайн." if counts["md3"]==counts["glass"] else ""))
         row = conn.execute("SELECT choice FROM design_votes WHERE uid=?", (uid,)).fetchone() if uid is not None else None
-        return {"ok": True, "open": winner is None, "starts_at": start, "ends_at": end, "server_time": int(self.clock()), "counts": counts, "percentages": percentages(counts), "total": sum(counts.values()), "winner": winner, "my_vote": row[0] if row else None, "default": winner or "md3"}
+        return {"ok": True, "open": winner is None, "starts_at": start, "ends_at": end, "server_time": int(self.clock()), "counts": counts, "percentages": percentages(counts), "total": sum(counts.values()), "winner": winner, "archived": self.retired, "my_vote": row[0] if row else None, "default": winner or "md3"}
 
     def _status(self, uid, admins):
         with contextlib.closing(self._conn()) as conn:
@@ -132,6 +138,8 @@ class DesignPoll:
                 conn.execute("UPDATE design_vote_outbox SET delivered=1 WHERE id=?", (oid,))
 
     async def flush(self, bot):
+        if self.retired:
+            return  # No pending or final poll announcements after the owner closed it.
         async with self.send_lock:
             for oid, recipient, message in await asyncio.to_thread(self._pending):
                 try:
@@ -141,8 +149,8 @@ class DesignPoll:
                     LOG.warning("Design poll notice pending; retry in next cycle")
 
 
-def setup(app, auth_user, user_card, ctx, database_path, fixed_start=None):
-    poll = DesignPoll(database_path, fixed_start=fixed_start)
+def setup(app, auth_user, user_card, ctx, database_path, fixed_start=None, retired=True):
+    poll = DesignPoll(database_path, fixed_start=fixed_start, retired=retired)
     def admins():
         return list(ctx["admin_ids"]()) if ctx.get("admin_ids") else []
 

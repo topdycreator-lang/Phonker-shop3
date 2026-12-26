@@ -32,7 +32,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             b=Bot();app=web.Application()
             def auth(req):return (int(req.headers['X-Test-User']),{'username':'tester'}) if 'X-Test-User' in req.headers else None
             async def card(uid):return {'first_name':'Test'}
-            setup(app,auth,card,{'bot':b,'admin_ids':lambda:[99]},Path(d)/'v.sqlite3')
+            setup(app,auth,card,{'bot':b,'admin_ids':lambda:[99]},Path(d)/'v.sqlite3',retired=False)
             async with TestClient(TestServer(app)) as c:
                 self.assertEqual((await c.post('/api/theme-vote',json={'choice':'md3'})).status,401)
                 self.assertEqual((await c.post('/api/theme-vote',headers={'X-Test-User':'11'},json={'choice':'bad'})).status,400)

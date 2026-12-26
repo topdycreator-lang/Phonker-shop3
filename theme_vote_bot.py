@@ -14,6 +14,8 @@ LOG = logging.getLogger(__name__)
 
 
 def result_text(state):
+    if state.get('archived'):
+        return 'Голосование закрыто. Оставили новый дизайн магазина.'
     title = "Выбираем новый дизайн Phonker Shop" if state["open"] else "Голосование завершено"
     text = f"{title}\n\n{format_score(state['counts'])}"
     if state["open"]:
@@ -108,12 +110,12 @@ class AnnouncementQueue:
                 await asyncio.sleep(interval)
 
 
-def install(router, *, database_path, admin_ids, is_admin, list_recipients, site_url, reviews_channel=lambda:None, fixed_start=None, previously_announced=False, backup_callback=None):
+def install(router, *, database_path, admin_ids, is_admin, list_recipients, site_url, reviews_channel=lambda:None, fixed_start=None, previously_announced=False, backup_callback=None, retired=True):
     """Call once when wiring the aiogram router. No external send from install()."""
     from aiogram import F
     from aiogram.filters import Command
     from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
-    poll = DesignPoll(database_path, fixed_start=fixed_start)
+    poll = DesignPoll(database_path, fixed_start=fixed_start, retired=retired)
     queue = AnnouncementQueue(database_path)
     task = None
 
@@ -123,6 +125,10 @@ def install(router, *, database_path, admin_ids, is_admin, list_recipients, site
         return urlunsplit((u.scheme,u.netloc,u.path or '/',urlencode(query),u.fragment))
 
     def keyboard(state=None, announce=False, channel=False):
+        if retired:
+            url=site_url()
+            button=InlineKeyboardButton(text='Открыть магазин',url=url) if channel else InlineKeyboardButton(text='Открыть магазин',web_app=WebAppInfo(url=url))
+            return InlineKeyboardMarkup(inline_keyboard=[[button]])
         url=vote_url()
         open_shop=InlineKeyboardButton(text="Открыть магазин и проголосовать",url=url) if channel else InlineKeyboardButton(text="Открыть магазин и проголосовать",web_app=WebAppInfo(url=url))
         rows=[[open_shop]]
@@ -163,7 +169,7 @@ def install(router, *, database_path, admin_ids, is_admin, list_recipients, site
         try:
             await call.message.edit_text(result_text(state),reply_markup=keyboard(state),parse_mode=None)
         except Exception as e:
-            if "message is not modified" not in str(e).lower():
+            if not retired and "message is not modified" not in str(e).lower():
                 await call.message.answer(result_text(state),reply_markup=keyboard(state),parse_mode=None)
 
     def launch(bot):
@@ -231,6 +237,8 @@ def install(router, *, database_path, admin_ids, is_admin, list_recipients, site
     router.message.register(recover,Command("design_recover"))
     router.message.register(backup_votes,Command("design_backup"))
     async def on_release(bot,auto=False):
+        if retired:
+            return  # No new release or poll messages.
         # V25 owner explicitly approved one release announcement and one reviews-channel post.
         if previously_announced:
             await queue.enqueue([]) # Never re-send this completed campaign after a cold deploy.
