@@ -1,0 +1,26 @@
+.legacy-home[hidden]{display:none!important}
+[data-version=legacy] .market-intro,[data-version=legacy] #orbit-switcher,[data-version=legacy] #spotlight{display:none!important}
+[data-version=legacy] .legacy-home .hero{padding:42px 0 24px;text-align:center}
+[data-version=legacy] .legacy-home h1{font-size:clamp(34px,8vw,82px);margin:28px 0 18px;font-weight:800;line-height:1.04;letter-spacing:-.035em}
+[data-version=legacy] .legacy-home .hero p{max-width:740px;margin:0 auto 24px;font-size:clamp(14px,2.4vw,20px)}
+[data-version=legacy] .legacy-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}
+[data-version=legacy] .legacy-home .stats{margin:40px 0 8px}
+[data-version=legacy] .legacy-home .stats b{font-size:clamp(22px,5vw,46px)}
+[data-version=legacy] .legacy-home .banner-slot{margin:12px 0 76px;min-height:180px;padding:24px}
+[data-version=legacy] .legacy-home .banner-copy h2{font-size:clamp(22px,4.4vw,43px)}
+[data-version=legacy] .hero2 .stats{display:none}
+[data-version=legacy] .market-cart>span{display:none}
+[data-version=legacy] .appearance-switch{display:flex;align-items:center;justify-content:space-between;gap:9px;margin:8px 0;color:var(--mute);font-size:13px;flex-wrap:wrap}
+[data-version=legacy] .style-tabs{display:flex;border:1px solid var(--ed);border-radius:999px;padding:3px;gap:4px}
+[data-version=legacy] .style-tabs button,#catalog-vote{border-radius:999px;padding:8px 14px;border:0;background:transparent;color:inherit;font-weight:700;cursor:pointer}
+[data-version=legacy] .style-tabs button[aria-pressed=true]{background:var(--acc);color:var(--on)}
+[data-vote-closed=true] .appearance-switch,[data-vote-closed=true] #catalog-vote{display:none!important}
+#design-poll-dialog .poll-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+#design-poll-dialog .poll-options button{background:#203d29;color:#f1ffe9;border:1px solid #6b9366;border-radius:12px;padding:7px;min-width:0;cursor:pointer}
+#design-poll-dialog .poll-options img{width:100%;height:auto;aspect-ratio:3/4;object-fit:cover;object-position:top;border-radius:8px;display:block;margin-bottom:8px}
+#design-poll-dialog .poll-options button[aria-pressed=true]{border:2px solid #ffdc72}
+#design-poll-dialog .vote-score{display:block;color:#ffdc72}
+[data-version=legacy] .v23-dial-control,[data-version=legacy] .v17-utilities,[data-version=legacy] .quickbar,[data-version=legacy] .quick-results,[data-version=legacy] .v17-suggestions{display:none!important}
+[data-version=legacy] .legacy-home .banner-slot{margin-bottom:44px}
+[data-version=legacy] .legacy-home .hero{padding-top:30px}
+@media(max-width:1024px){[data-version=legacy] #tabbar{display:flex;width:min(460px,calc(100vw - 24px))}[data-version=legacy] header .links{display:none}[data-version=legacy] #nm1{display:none}[data-version=legacy] header .nav{gap:10px}[data-version=legacy] header .logo{margin-right:auto}}

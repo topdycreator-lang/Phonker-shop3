@@ -20,7 +20,7 @@ class BotPollTests(unittest.IsolatedAsyncioTestCase):
             bot=Bot();await queue.run(bot,None,poll,lambda:[99],interval=0);self.assertEqual(len(bot.sent),3)
             restart=AnnouncementQueue(path);await restart.run(bot,None,poll,lambda:[99],interval=0);self.assertEqual(len(bot.sent),3)
             self.assertEqual(await restart.summary(),{'sent':3});self.assertTrue(await queue.send_review(bot,'@review',None));self.assertFalse(await restart.send_review(bot,'@review',None));self.assertEqual(len(bot.sent),4)
-            clock[0]+=DURATION;st=await poll.status(2,[99]);self.assertIn('Победитель: MD3',result_text(st));self.assertFalse(st['open'])
+            clock[0]+=DURATION;st=await poll.status(2,[99]);self.assertIn('Победитель: Новый дизайн (V25)',result_text(st));self.assertFalse(st['open'])
     async def test_bot_handlers_mock(self):
         import sys,types
         from unittest.mock import patch
@@ -54,7 +54,7 @@ class BotPollTests(unittest.IsolatedAsyncioTestCase):
             await show(msg);self.assertIn('Всего голосов: 0',msg.text);self.assertTrue(hasattr(msg.keyboard.inline_keyboard[0][0],'web_app'));self.assertEqual(len(msg.keyboard.inline_keyboard[1]),2)
             cb=router.callback_query.handlers[0]
             await cb(Call(msg,'design:glass',bot));self.assertIn('1 чел. (100.0%)',msg.text)
-            await cb(Call(msg,'design:md3',bot));self.assertIn('Твой голос: Жидкое стекло',msg.text)
+            await cb(Call(msg,'design:md3',bot));self.assertIn('Твой голос: Старый дизайн (25.11)',msg.text)
             admin=Msg(99);await router.message.handlers[1](admin);self.assertIn('Предпросмотр рассылки 2',admin.text)
             await router.callback_query.handlers[1](Call(msg,'design_announce:confirm',bot));self.assertEqual(bot.sent,[])
             await router.callback_query.handlers[1](Call(admin,'design_announce:confirm',bot));await asyncio.sleep(.4);self.assertEqual(len(bot.sent),2)

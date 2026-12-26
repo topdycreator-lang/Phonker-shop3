@@ -112,9 +112,14 @@ if(styleControls){let b=document.createElement('button');b.id='catalog-vote';b.t
 const tray=document.querySelector('#prof');if(tray&&styleControls){let x=styleControls.cloneNode(true);x.querySelector('#catalog-vote')?.remove();tray.append(x)}
 const root=document.documentElement;
 function applyStyle(v){
- root.dataset.style=v==='glass'?'glass':'md3';
+ const old=v==='glass',changed=root.dataset.version!==(old?'legacy':'modern');root.dataset.style=old?'glass':'md3';root.dataset.version=old?'legacy':'modern';
+ document.querySelectorAll('.legacy-home').forEach(e=>e.hidden=!old);
+ document.querySelectorAll('link[rel=stylesheet]').forEach(l=>{if(/(?:release-style|motion-v24)\.css/.test(l.getAttribute('href')))l.disabled=old});
+ const legacy=$('legacy-style');if(legacy)legacy.disabled=!old;
+ if(changed)$('shop').classList.toggle('on',!old);
+ const games=$('games');games.querySelector('h2').textContent=old?'Выбери игру':'Каталог товаров';games.querySelector('.sub').textContent=old?'Откроем актуальные цены и товары.':'Выбери игру и категорию товаров.';
  document.querySelectorAll('[data-style-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.styleChoice===v)));
- if(v==='md3')window.PhGlass?.setMode('fast');
+ if(!old)window.PhGlass?.setMode('fast');
  window.dispatchEvent(new CustomEvent('ph:style',{detail:v}));
 }
 document.querySelectorAll('[data-style-choice]').forEach(b=>b.onclick=()=>window.ThemeVote.choose(b.dataset.styleChoice));

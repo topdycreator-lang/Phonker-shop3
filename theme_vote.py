@@ -8,7 +8,7 @@ from pathlib import Path
 from aiohttp import web
 
 DURATION = 48 * 3600
-CHOICES = {"md3": "MD3", "glass": "Жидкое стекло"}
+CHOICES = {"md3": "Новый дизайн (V25)", "glass": "Старый дизайн (25.11)"}
 LOG = logging.getLogger(__name__)
 
 def percentages(counts):
@@ -20,7 +20,7 @@ def percentages(counts):
 
 def format_score(counts):
     perc = percentages(counts)
-    return f"Новый (MD3): {counts['md3']} чел. ({perc['md3']:.1f}%)\nСтарый (жидкое стекло): {counts['glass']} чел. ({perc['glass']:.1f}%)\nВсего голосов: {sum(counts.values())}"
+    return f"Новый (V25): {counts['md3']} чел. ({perc['md3']:.1f}%)\nСтарый (25.11): {counts['glass']} чел. ({perc['glass']:.1f}%)\nВсего голосов: {sum(counts.values())}"
 
 
 class DesignPoll:
