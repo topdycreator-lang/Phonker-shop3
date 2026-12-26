@@ -1,5 +1,6 @@
 """One shared poll between Telegram bot and web; one-shot release announcement."""
 import asyncio
+import re
 import contextlib
 import logging
 import sqlite3
@@ -107,12 +108,12 @@ class AnnouncementQueue:
                 await asyncio.sleep(interval)
 
 
-def install(router, *, database_path, admin_ids, is_admin, list_recipients, site_url, reviews_channel=lambda:None):
+def install(router, *, database_path, admin_ids, is_admin, list_recipients, site_url, reviews_channel=lambda:None, fixed_start=None, previously_announced=False, backup_callback=None):
     """Call once when wiring the aiogram router. No external send from install()."""
     from aiogram import F
     from aiogram.filters import Command
     from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
-    poll = DesignPoll(database_path)
+    poll = DesignPoll(database_path, fixed_start=fixed_start)
     queue = AnnouncementQueue(database_path)
     task = None
 
@@ -201,8 +202,39 @@ def install(router, *, database_path, admin_ids, is_admin, list_recipients, site
     router.message.register(preview,Command("design_announce"))
     router.callback_query.register(callback,F.data.in_({"design:refresh","design:md3","design:glass"}))
     router.callback_query.register(confirm,F.data.in_({"design_announce:confirm","design_announce:cancel"}))
+    async def recover(message):
+        if message.chat.type!="private" or not is_admin(message.from_user.id):return
+        reply=getattr(message,"reply_to_message",None)
+        bot=message.bot
+        if not reply or not reply.from_user or reply.from_user.id!=bot.id:
+            await message.answer("Ответь командой /design_recover на оригинальный отчёт самого бота о голосе.");return
+        raw=reply.text or ""
+        m=re.fullmatch(r"Голосование за дизайн\nКто: ([^\n]+)\s*\(ID (\d+)\)\nВыбор: ([^\n]+)\nКомментарий: (.*?)\nСч[её]т:\n.*",raw,re.S)
+        if not m:
+            await message.answer("Это не оригинальный отчёт о голосе.");return
+        author,uid,label,comment=m.groups();lookup={"MD3":"md3","Жидкое стекло":"glass",**{v:k for k,v in CHOICES.items()}}
+        if label not in lookup:
+            await message.answer("Неизвестный вариант.");return
+        try:
+            added,state=await poll.restore_report(int(uid),author.strip()[:100],lookup[label],"" if comment=="без комментария" else comment[:400],int(reply.date.timestamp()),admin_ids())
+        except ValueError:
+            await message.answer("Отчёт вне исходного голосования или неверен.");return
+        await message.answer(("Восстановлен голос" if added else "Этот голос уже сохранён")+"\n"+result_text(state),parse_mode=None)
+
+    async def backup_votes(message):
+        if message.chat.type!="private" or not is_admin(message.from_user.id):return
+        if backup_callback is None:
+            await message.answer("Резервная копия не настроена.");return
+        ok=await backup_callback(message.bot)
+        await message.answer("Резервная копия голосов сохранена вместе с магазином." if ok else "Резервная копия не подтверждена.")
+
+    router.message.register(recover,Command("design_recover"))
+    router.message.register(backup_votes,Command("design_backup"))
     async def on_release(bot,auto=False):
         # V25 owner explicitly approved one release announcement and one reviews-channel post.
+        if previously_announced:
+            await queue.enqueue([]) # Never re-send this completed campaign after a cold deploy.
+            return
         if auto and (await poll.status(None,admin_ids()))["open"]:
             await queue.enqueue(await list_recipients())
             await queue.send_review(bot,reviews_channel(),keyboard(announce=True,channel=True))

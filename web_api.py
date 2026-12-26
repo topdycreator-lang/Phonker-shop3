@@ -798,7 +798,7 @@ def build_app():
     app.router.add_post("/api/pay", h_pay)
     app.router.add_get("/api/pay/{tx}", h_pay_status)
     admin_api.setup(app, auth_user, _ctx)
-    theme_vote.setup(app, auth_user, user_card, _ctx, os.getenv("THEME_VOTE_DB") or str(config.DB_PATH) + ".theme-vote.sqlite3")
+    theme_vote.setup(app, auth_user, user_card, _ctx, config.DB_PATH, fixed_start=1798297304)
     app.router.add_route("OPTIONS", "/{tail:.*}", lambda r: web.Response(status=204))
     return app
 

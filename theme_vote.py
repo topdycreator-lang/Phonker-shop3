@@ -1,4 +1,4 @@
-"""48-hour design poll. Separate database; leaves orders, balances and inventory untouched."""
+"""48-hour design poll. Namespaced tables backed up with the shop database; existing order tables untouched."""
 import asyncio
 import contextlib
 import logging
@@ -24,8 +24,9 @@ def format_score(counts):
 
 
 class DesignPoll:
-    def __init__(self, path, clock=time.time):
+    def __init__(self, path, clock=time.time, fixed_start=None):
         self.path, self.clock = str(path), clock
+        self.fixed_start = fixed_start
         self.send_lock = asyncio.Lock()
 
     def _conn(self):
@@ -36,33 +37,33 @@ class DesignPoll:
 
     def _init(self, conn):
         conn.executescript("""
-        CREATE TABLE IF NOT EXISTS poll (id INTEGER PRIMARY KEY CHECK(id=1), starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL, winner TEXT);
-        CREATE TABLE IF NOT EXISTS votes (uid INTEGER PRIMARY KEY, choice TEXT NOT NULL CHECK(choice IN ('md3','glass')), author TEXT NOT NULL, comment TEXT NOT NULL, voted_at INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, recipient INTEGER NOT NULL, message TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0, UNIQUE(event,recipient));
+        CREATE TABLE IF NOT EXISTS design_poll (id INTEGER PRIMARY KEY CHECK(id=1), starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL, winner TEXT);
+        CREATE TABLE IF NOT EXISTS design_votes (uid INTEGER PRIMARY KEY, choice TEXT NOT NULL CHECK(choice IN ('md3','glass')), author TEXT NOT NULL, comment TEXT NOT NULL, voted_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS design_vote_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, recipient INTEGER NOT NULL, message TEXT NOT NULL, delivered INTEGER NOT NULL DEFAULT 0, UNIQUE(event,recipient));
         """)
-        start = int(self.clock())
-        conn.execute("INSERT OR IGNORE INTO poll (id,starts_at,ends_at) VALUES (1,?,?)", (start, start + DURATION))
+        start = int(self.fixed_start if self.fixed_start is not None else self.clock())
+        conn.execute("INSERT OR IGNORE INTO design_poll (id,starts_at,ends_at) VALUES (1,?,?)", (start, start + DURATION))
         conn.commit()
 
     @staticmethod
     def _score(conn):
         counts = {"md3": 0, "glass": 0}
-        counts.update(dict(conn.execute("SELECT choice,count(*) FROM votes GROUP BY choice")))
+        counts.update(dict(conn.execute("SELECT choice,count(*) FROM design_votes GROUP BY choice")))
         return counts
 
     @staticmethod
     def _queue(conn, event, admins, text):
-        conn.executemany("INSERT OR IGNORE INTO outbox (event,recipient,message) VALUES (?,?,?)",
+        conn.executemany("INSERT OR IGNORE INTO design_vote_outbox (event,recipient,message) VALUES (?,?,?)",
                          [(event, int(a), text) for a in set(admins)])
 
     def _state(self, conn, uid, admins):
-        start, end, winner = conn.execute("SELECT starts_at,ends_at,winner FROM poll WHERE id=1").fetchone()
+        start, end, winner = conn.execute("SELECT starts_at,ends_at,winner FROM design_poll WHERE id=1").fetchone()
         counts = self._score(conn)
         if int(self.clock()) >= end and winner is None:
             winner = "glass" if counts["glass"] > counts["md3"] else "md3"
-            conn.execute("UPDATE poll SET winner=? WHERE id=1", (winner,))
+            conn.execute("UPDATE design_poll SET winner=? WHERE id=1", (winner,))
             self._queue(conn, "final", admins, f"Голосование за дизайн завершено.\n{format_score(counts)}\nПобедитель: {CHOICES[winner]}"+("\nПри равенстве остаётся MD3." if counts["md3"]==counts["glass"] else ""))
-        row = conn.execute("SELECT choice FROM votes WHERE uid=?", (uid,)).fetchone() if uid is not None else None
+        row = conn.execute("SELECT choice FROM design_votes WHERE uid=?", (uid,)).fetchone() if uid is not None else None
         return {"ok": True, "open": winner is None, "starts_at": start, "ends_at": end, "server_time": int(self.clock()), "counts": counts, "percentages": percentages(counts), "total": sum(counts.values()), "winner": winner, "my_vote": row[0] if row else None, "default": winner or "md3"}
 
     def _status(self, uid, admins):
@@ -82,12 +83,38 @@ class DesignPoll:
                     return 409, {**state, "ok": False, "error": "Голосование завершено"}
                 if state["my_vote"]:
                     return 409, {**state, "ok": False, "error": "Голос уже учтён"}
-                conn.execute("INSERT INTO votes VALUES (?,?,?,?,?)", (uid, choice, author, comment, int(self.clock())))
+                conn.execute("INSERT INTO design_votes VALUES (?,?,?,?,?)", (uid, choice, author, comment, int(self.clock())))
                 state = self._state(conn, uid, admins)
                 counts = state["counts"]
                 msg = f"Голосование за дизайн\nКто: {author} (ID {uid})\nВыбор: {CHOICES[choice]}\nКомментарий: {comment or 'без комментария'}\nСчёт:\n{format_score(counts)}"
                 self._queue(conn, f"vote:{uid}", admins, msg)
                 return 200, state
+
+    def _restore_report(self, uid, author, choice, comment, voted_at, admins):
+        if choice not in CHOICES or uid <= 0:
+            raise ValueError("Invalid report")
+        with contextlib.closing(self._conn()) as conn:
+            self._init(conn)
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                start,end,winner=conn.execute("SELECT starts_at,ends_at,winner FROM design_poll WHERE id=1").fetchone()
+                if not start <= voted_at < end:
+                    raise ValueError("Report does not belong to this poll")
+                if winner is not None:
+                    raise ValueError("Poll already closed")
+                previous=conn.execute("SELECT choice,voted_at FROM design_votes WHERE uid=?",(uid,)).fetchone()
+                if previous is None:
+                    conn.execute("INSERT INTO design_votes VALUES (?,?,?,?,?)",(uid,choice,author,comment,voted_at))
+                    added=True
+                elif voted_at < previous[1]:
+                    conn.execute("UPDATE design_votes SET choice=?,author=?,comment=?,voted_at=? WHERE uid=?",(choice,author,comment,voted_at,uid))
+                    added=True
+                else:
+                    added=False
+                return added,self._state(conn,None,admins)
+
+    async def restore_report(self, uid, author, choice, comment, voted_at, admins):
+        return await asyncio.to_thread(self._restore_report,uid,author,choice,comment,voted_at,admins)
 
     async def status(self, uid, admins):
         return await asyncio.to_thread(self._status, uid, admins)
@@ -97,12 +124,12 @@ class DesignPoll:
 
     def _pending(self):
         with contextlib.closing(self._conn()) as conn:
-            return conn.execute("SELECT id,recipient,message FROM outbox WHERE delivered=0 ORDER BY id LIMIT 100").fetchall()
+            return conn.execute("SELECT id,recipient,message FROM design_vote_outbox WHERE delivered=0 ORDER BY id LIMIT 100").fetchall()
 
     def _done(self, oid):
         with contextlib.closing(self._conn()) as conn:
             with conn:
-                conn.execute("UPDATE outbox SET delivered=1 WHERE id=?", (oid,))
+                conn.execute("UPDATE design_vote_outbox SET delivered=1 WHERE id=?", (oid,))
 
     async def flush(self, bot):
         async with self.send_lock:
@@ -114,8 +141,8 @@ class DesignPoll:
                     LOG.warning("Design poll notice pending; retry in next cycle")
 
 
-def setup(app, auth_user, user_card, ctx, database_path):
-    poll = DesignPoll(database_path)
+def setup(app, auth_user, user_card, ctx, database_path, fixed_start=None):
+    poll = DesignPoll(database_path, fixed_start=fixed_start)
     def admins():
         return list(ctx["admin_ids"]()) if ctx.get("admin_ids") else []
 

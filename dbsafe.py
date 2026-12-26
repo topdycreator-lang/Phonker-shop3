@@ -49,6 +49,7 @@ def counts(path):
             "confirmed": one("SELECT COUNT(*) FROM orders WHERE status = 'confirmed'"),
             "reviews": one("SELECT COUNT(*) FROM reviews"),
             "products": one("SELECT COUNT(*) FROM products"),
+            "design_votes": one("SELECT COUNT(*) FROM design_votes") if one("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='design_votes'") else 0,
         }
     except Exception:
         return None
@@ -65,7 +66,7 @@ def signature(path):
     c = counts(path)
     if not c:
         return None
-    return (c["users"], c["orders"], c["completed"], c["confirmed"], c["reviews"], c["products"])
+    return (c["users"], c["orders"], c["completed"], c["confirmed"], c["reviews"], c["products"], c["design_votes"])
 
 
 def make_copy(src_path, dst_path):
@@ -253,7 +254,7 @@ async def send_backup(bot, db_path, admin_ids, reason, *, everyone=True, silent=
     if not allow_empty and (not c or (c["users"] == 0 and c["orders"] == 0)):
         return False
     stamp = datetime.now(MSK).strftime("%Y-%m-%d_%H-%M")
-    tmp = os.path.join(tempfile.gettempdir(), f"{BACKUP_PREFIX}{stamp}.db")
+    fd,tmp=tempfile.mkstemp(prefix=f"{BACKUP_PREFIX}{stamp}_",suffix=".db");os.close(fd)
     await _run(make_copy, db_path, tmp)
     users = c["users"] if c else 0
     orders = c["orders"] if c else 0

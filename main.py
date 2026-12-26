@@ -100,7 +100,8 @@ def is_admin(user_id):
 
 _theme_show, _theme_release = theme_vote_bot.install(
     router,
-    database_path=os.getenv("THEME_VOTE_DB") or str(config.DB_PATH) + ".theme-vote.sqlite3",
+    database_path=config.DB_PATH, fixed_start=1798297304, previously_announced=True,
+    backup_callback=lambda bot: dbsafe.send_backup(bot,config.DB_PATH,admin_ids(),"Копия после восстановления голосов",everyone=False),
     admin_ids=admin_ids, is_admin=is_admin, list_recipients=db.all_user_ids,
     site_url=lambda: "https://phonkershop.com/",
 )
@@ -3546,7 +3547,7 @@ async def main():
                             bot_link=bot_link, apply_status=apply_platega_status, publish_review=publish_review,
                             deliver_order=deliver_order, send_notice=send_post_pay_notice,
                             broadcast_start=broadcast_start, invoice_link=make_invoice_link, broadcast_status=lambda: dict(BCAST))
-        await _theme_release(bot, auto=os.getenv("DESIGN_POLL_ANNOUNCE_ON_RELEASE", "1") == "1")
+        await _theme_release(bot, auto=False)
     except Exception:
         logging.exception("не удалось запустить веб-сервер")
     cf_token = tunnel.named_token()
