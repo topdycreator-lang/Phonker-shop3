@@ -111,16 +111,35 @@ const styleControls=document.querySelector('main .appearance-switch');
 if(styleControls){let b=document.createElement('button');b.id='catalog-vote';b.type='button';b.textContent='Голосование';b.onclick=()=>window.ThemeVote.open();styleControls.append(b)}
 const tray=document.querySelector('#prof');if(tray&&styleControls){let x=styleControls.cloneNode(true);x.querySelector('#catalog-vote')?.remove();tray.append(x)}
 const root=document.documentElement;
+const surfaceKey='phonker-surface-style';
+let surface='md3';
+try{if(localStorage.getItem(surfaceKey)==='glass')surface='glass'}catch(_){}
+if(tray){const controls=document.querySelector('main .surface-switch');if(controls)tray.append(controls.cloneNode(true))}
+function applySurface(){
+ const actual=root.dataset.version==='legacy'?'glass':surface;
+ const changed=root.dataset.style!==actual;
+ root.dataset.style=actual;
+ document.querySelectorAll('[data-surface-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.surfaceChoice===surface)));
+ if(changed){
+  if(actual==='md3')window.PhGlass?.setMode('fast');
+  window.dispatchEvent(new CustomEvent('ph:style',{detail:actual}));
+ }
+}
+document.querySelectorAll('[data-surface-choice]').forEach(b=>b.onclick=()=>{
+ if(root.dataset.version==='legacy')return;
+ surface=b.dataset.surfaceChoice==='glass'?'glass':'md3';
+ try{localStorage.setItem(surfaceKey,surface)}catch(_){}
+ applySurface();
+});
 function applyStyle(v){
- const old=v==='glass',changed=root.dataset.version!==(old?'legacy':'modern');root.dataset.style=old?'glass':'md3';root.dataset.version=old?'legacy':'modern';
+ const old=v==='glass',changed=root.dataset.version!==(old?'legacy':'modern');root.dataset.version=old?'legacy':'modern';
  document.querySelectorAll('.legacy-home').forEach(e=>e.hidden=!old);
  document.querySelectorAll('link[rel=stylesheet]').forEach(l=>{if(/(?:release-style|motion-v24)\.css/.test(l.getAttribute('href')))l.disabled=old});
  const legacy=$('legacy-style');if(legacy)legacy.disabled=!old;
  if(changed)$('shop').classList.toggle('on',!old);
  const games=$('games');games.querySelector('h2').textContent=old?'Выбери игру':'Каталог товаров';games.querySelector('.sub').textContent=old?'Откроем актуальные цены и товары.':'Выбери игру и категорию товаров.';
  document.querySelectorAll('[data-style-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.styleChoice===v)));
- if(!old)window.PhGlass?.setMode('fast');
- window.dispatchEvent(new CustomEvent('ph:style',{detail:v}));
+ applySurface();
 }
 document.querySelectorAll('[data-style-choice]').forEach(b=>b.onclick=()=>window.ThemeVote.choose(b.dataset.styleChoice));
 applyStyle('md3');window.ThemeVote.start({applyStyle,openLogin:()=>{panel('prof')}});

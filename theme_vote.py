@@ -8,7 +8,7 @@ from pathlib import Path
 from aiohttp import web
 
 DURATION = 48 * 3600
-CHOICES = {"md3": "Новый дизайн (V25)", "glass": "Старый дизайн (25.11)"}
+CHOICES = {"md3": "Новый", "glass": "Старый"}
 LOG = logging.getLogger(__name__)
 
 def percentages(counts):
@@ -20,7 +20,7 @@ def percentages(counts):
 
 def format_score(counts):
     perc = percentages(counts)
-    return f"Новый (V25): {counts['md3']} чел. ({perc['md3']:.1f}%)\nСтарый (25.11): {counts['glass']} чел. ({perc['glass']:.1f}%)\nВсего голосов: {sum(counts.values())}"
+    return f"Новый: {counts['md3']} чел. ({perc['md3']:.1f}%)\nСтарый: {counts['glass']} чел. ({perc['glass']:.1f}%)\nВсего голосов: {sum(counts.values())}"
 
 
 class DesignPoll:
@@ -62,7 +62,7 @@ class DesignPoll:
         if int(self.clock()) >= end and winner is None:
             winner = "glass" if counts["glass"] > counts["md3"] else "md3"
             conn.execute("UPDATE design_poll SET winner=? WHERE id=1", (winner,))
-            self._queue(conn, "final", admins, f"Голосование за дизайн завершено.\n{format_score(counts)}\nПобедитель: {CHOICES[winner]}"+("\nПри равенстве остаётся MD3." if counts["md3"]==counts["glass"] else ""))
+            self._queue(conn, "final", admins, f"Голосование за дизайн завершено.\n{format_score(counts)}\nПобедитель: {CHOICES[winner]}"+("\nПри равенстве остаётся новый дизайн." if counts["md3"]==counts["glass"] else ""))
         row = conn.execute("SELECT choice FROM design_votes WHERE uid=?", (uid,)).fetchone() if uid is not None else None
         return {"ok": True, "open": winner is None, "starts_at": start, "ends_at": end, "server_time": int(self.clock()), "counts": counts, "percentages": percentages(counts), "total": sum(counts.values()), "winner": winner, "my_vote": row[0] if row else None, "default": winner or "md3"}
 

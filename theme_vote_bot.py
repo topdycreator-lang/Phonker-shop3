@@ -212,7 +212,7 @@ def install(router, *, database_path, admin_ids, is_admin, list_recipients, site
         m=re.fullmatch(r"Голосование за дизайн\nКто: ([^\n]+)\s*\(ID (\d+)\)\nВыбор: ([^\n]+)\nКомментарий: (.*?)\nСч[её]т:\n.*",raw,re.S)
         if not m:
             await message.answer("Это не оригинальный отчёт о голосе.");return
-        author,uid,label,comment=m.groups();lookup={"MD3":"md3","Жидкое стекло":"glass",**{v:k for k,v in CHOICES.items()}}
+        author,uid,label,comment=m.groups();lookup={"MD3":"md3","Жидкое стекло":"glass","Новый дизайн (V25)":"md3","Старый дизайн (25.11)":"glass",**{v:k for k,v in CHOICES.items()}}
         if label not in lookup:
             await message.answer("Неизвестный вариант.");return
         try:
