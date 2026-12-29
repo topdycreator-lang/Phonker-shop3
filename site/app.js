@@ -129,6 +129,7 @@ function paidOk(r){var _dr=r&&r.drops;PAYTX="";try{localStorage.removeItem("ptx"
 function checkPay(quiet){if(!PAYTX)return;
  api("/api/pay/"+encodeURIComponent(PAYTX)).then(function(r){if(!r.ok){if(r.error!=="auth")return;return}
   if(r.status==="paid")paidOk(r);
+  else if(r.status==="review"){clearInterval(PT);$("payl").style.display="none";toast("Платёж требует ручной сверки. Не оплачивай повторно, обратись в поддержку.",5000)}
   else if(r.status==="canceled"){PAYTX="";try{localStorage.removeItem("ptx")}catch(e){}clearInterval(PT);$("payl").style.display="none";$("chk").style.display="none";toast("Платёж не прошёл или истёк")}
   else if(!quiet)toast("Оплата пока не поступила")}).catch(function(){})}
 function watchPay(){clearInterval(PT);var n=0;PT=setInterval(function(){if(++n>180)return clearInterval(PT);checkPay(true)},4000)}

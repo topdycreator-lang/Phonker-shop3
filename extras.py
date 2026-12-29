@@ -7,6 +7,9 @@ import aiosqlite
 import database as db
 
 GROUP = int(os.getenv("ORDERS_CHAT_ID", "0") or 0)  # id группы с темами (-100...)
+# New staff forum replaces the old buyer relay. Don't send orders twice, even if
+# a deploy still contains the legacy room ID or the new configuration is invalid.
+LEGACY_RELAY = os.getenv("ORDER_WORKFLOW_ENABLED", "0") != "1"
 CHANNEL = os.getenv("SUB_CHANNEL", "@Phonker_Shop")
 
 
@@ -20,7 +23,7 @@ async def _q(sql, args=()):
 
 
 async def open_topic(bot, order_id, user_id, text, kb):
-    if not GROUP:
+    if not LEGACY_RELAY or not GROUP:
         return
     try:
         topic = await bot.create_forum_topic(GROUP, f"Заказ №{order_id}")
@@ -35,7 +38,7 @@ async def open_topic(bot, order_id, user_id, text, kb):
 
 async def buyer_to_topic(bot, message):
     """True, если сообщение покупателя ушло в тему его открытого заказа."""
-    if not GROUP:
+    if not LEGACY_RELAY or not GROUP:
         return False
     row = await _q("SELECT t.thread_id FROM order_topics t JOIN orders o ON o.id=t.order_id "
                    "WHERE t.user_id=? AND o.status='confirmed' ORDER BY t.order_id DESC", (message.from_user.id,))
@@ -50,6 +53,7 @@ async def buyer_to_topic(bot, message):
 
 
 async def topic_to_buyer(message):
+    if not LEGACY_RELAY or not GROUP or message.chat.id!=GROUP:return
     row = await _q("SELECT user_id FROM order_topics WHERE thread_id=?", (message.message_thread_id,))
     if row:
         try:

@@ -22,6 +22,7 @@ from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 import config
 import database as db
 import platega
+import money_intake
 import extras
 import admin_api
 import theme_vote
@@ -492,7 +493,13 @@ async def h_order_done(request):
         return bad("Заказ ещё не в статусе для закрытия")
     if not await db.order_is_delivered(oid):
         return bad("Продавец ещё не выдал товар")
-    await db.set_order_status(oid, "completed")
+    if not await db.complete_delivered_order(oid, a[0]):
+        current = await db.get_order(oid)
+        if not current or current[1] != a[0] or current[5] != "completed":
+            return bad("Заказ изменился, обнови страницу")
+    staff_refresh = _ctx.get("staff_card_refresh")
+    if callable(staff_refresh):
+        staff_refresh(oid)
     return web.json_response({"ok": True})
 
 
@@ -688,8 +695,10 @@ async def h_pay(request):
         # Telegram Stars: счёт создаёт бот, оплату и заказ оформляет тот же обработчик, что и при оплате в боте
         stars = max(math.ceil(total / config.STARS_TO_RUB), 1)
         try:
+            payload = await asyncio.to_thread(money_intake.issue_stars, db.DB_PATH,
+                                              uid, -snap_id, total, stars, promo_code)
             link = await _ctx["invoice_link"](name, f"Заказ: {total}{config.CURRENCY} = {stars} ⭐",
-                                              f"order:{-snap_id}:{total}:{promo_code or '-'}", stars)
+                                              payload, stars)
         except Exception:
             logging.exception("web: stars invoice failed")
             return bad("Не удалось создать счёт, попробуй ещё раз или напиши в поддержку", 502)
@@ -734,6 +743,14 @@ async def h_pay_status(request):
                 status = tx[5]
         except Exception:
             logging.exception("web: status check failed")
+    # A legacy paid marker without a linked order is not successful fulfillment.
+    # Do not let the web UI clear cart or display a fictitious order.
+    if not tx[6] and (status == "paid" or await asyncio.to_thread(
+            money_intake.requires_review, db.DB_PATH, "platega", tx_id)):
+        if status == "paid":
+            await asyncio.to_thread(money_intake.audit_legacy_unlinked, db.DB_PATH)
+        return web.json_response({"ok": True, "status": "review", "order_id": None,
+                                  "total": tx[3], "drops": [], "review_required": True})
     drops = []
     if status == "paid" and tx[6]:
         try:

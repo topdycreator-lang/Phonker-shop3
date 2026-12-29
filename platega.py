@@ -70,7 +70,7 @@ async def _request_once(method, path, body=None):
         raise PlategaError(f"Platega остановлена до перезапуска: {_blocked}")
     timeout = aiohttp.ClientTimeout(total=20)
     async with aiohttp.ClientSession(timeout=timeout) as session:
-        async with session.request(method, BASE_URL + path, json=body, headers=_headers()) as resp:
+        async with session.request(method, BASE_URL + path, json=body, headers=_headers(), allow_redirects=False) as resp:
             text = await resp.text()
             if resp.status in (401, 403):
                 _blocked = f"HTTP {resp.status}: {text[:300]}"
@@ -106,8 +106,14 @@ async def create_payment(amount, method_id, description, payload, return_url):
     return tx_id, url
 
 
+async def get_transaction(tx_id):
+    # Authenticated transaction detail endpoint; caller validates identity/amount/currency.
+    # No redirects to an untrusted target carrying the merchant's headers.
+    return await _request("GET", f"/transaction/{tx_id}")
+
+
 async def get_status(tx_id):
-    data = await _request("GET", f"/transaction/{tx_id}")
+    data = await get_transaction(tx_id)
     status = data.get("status")
     if status is None:
         logging.warning("platega: в ответе нет status: %s", str(data)[:300])

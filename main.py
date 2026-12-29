@@ -26,7 +26,9 @@ from aiogram.filters import ChatMemberUpdatedFilter, JOIN_TRANSITION, LEAVE_TRAN
 import config
 import database as db
 import platega
+import money_intake
 import extras
+import order_workflow
 import web_api
 import theme_vote_bot
 import tunnel
@@ -56,6 +58,9 @@ bot = Bot(token=config.BOT_TOKEN)
 dp = Dispatcher(storage=SQLiteStorage())
 router = Router()
 dp.include_router(router)
+
+# Opt-in staff cards, separate from the legacy buyer forum topics. Default disabled.
+staff_order_workflow = order_workflow.install(router, database_path=config.DB_PATH, legacy_group_id=extras.GROUP)
 
 
 @router.message(lambda m: extras.GROUP and m.chat.id == extras.GROUP)
@@ -401,6 +406,18 @@ async def track_user_message(handler, event, data):
 
 
 async def track_user_callback(handler, event, data):
+    callback = getattr(event, "data", "") or ""
+    msg = getattr(event, "message", None)
+    if callback.startswith(order_workflow.PREFIX):
+        # Do not touch the shop's users/screen tables before the new callback authenticates.
+        return await handler(event, data)
+    if msg is not None and staff_order_workflow.matches_group(msg.chat.id):
+        # Never route existing financial/fulfilment callbacks from the staff-only queue.
+        try:
+            await event.answer("Используйте только кнопки рабочей карточки", show_alert=True)
+        except Exception:
+            pass
+        return
     u = event.from_user
     if u and not u.is_bot:
         try:
@@ -429,6 +446,8 @@ async def require_sub(handler, event, data):
     user = event.from_user
     msg = getattr(event, "message", event)
     cb = getattr(event, "data", "") or ""
+    if cb.startswith(order_workflow.PREFIX) or cb.startswith(('sw:a:','sw:r:')) or (getattr(event,'text','') or '').split('@',1)[0].split(' ',1)[0] in ('/balance','/orderemail'):
+        return await handler(event, data)
     text = getattr(event, "text", "") or ""
     if (msg is None or msg.chat.type != "private" or is_admin(user.id)
             or getattr(event, "successful_payment", None) or text.startswith("/start")
@@ -1138,11 +1157,19 @@ async def cb_pay_method(call, state):
 
     if method == "stars":
         stars = stars_for_price(final_price)
+        try:
+            payload = await asyncio.to_thread(money_intake.issue_stars, config.DB_PATH,
+                                              call.from_user.id, product_id, final_price,
+                                              stars, promo_code)
+        except Exception:
+            logging.exception("Stars: не создано намерение оплаты")
+            await call.answer("Не удалось создать счёт, попробуй оформить заказ заново", show_alert=True)
+            return
         await bot.send_invoice(
             chat_id=call.from_user.id,
             title=name[:32],
             description=f"Оплата заказа «{name}»: {final_price}{config.CURRENCY} = {stars} ⭐"[:255],
-            payload=f"order:{product_id}:{final_price}:{promo_code or '-'}",
+            payload=payload,
             currency="XTR",
             prices=[LabeledPrice(label=name[:32], amount=stars)],
         )
@@ -1301,17 +1328,27 @@ def roll_case_name(name):
 
 
 async def finalize_platega(tx_id):
-    if not await db.pg_claim(tx_id, "paid"):
+    # The authenticated full provider response proves exact transaction details,
+    # not a buyer's click. Receipt, stock and order link commit atomically.
+    try:
+        details = await platega.get_transaction(tx_id)
+        result = await asyncio.to_thread(money_intake.accept_platega, config.DB_PATH,
+                                         tx_id, details, roll_case_name)
+    except Exception:
+        logging.exception("Platega: не удалось подтвердить платёж; повторная проверка разрешена")
         return
-    tx = await db.pg_get(tx_id)
-    _, user_id, product_id, price, promo, _, _ = tx
-    p = await resolve_product(product_id)
-    name = roll_case_name(p[1] if p else "товар")
-    order_id = await db.create_order(user_id, product_id, name, price, status="confirmed")
-    await db.decrement_stock(product_id)
-    if product_id < 0:
-        await db.cart_clear(user_id)
-    await db.pg_set_order(tx_id, order_id)
+    if result.state == "review":
+        if result.new_review:
+            logging.warning("Платёж Platega ожидает ручной сверки (%s); см. payment_intake_review", result.reason)
+        return
+    if result.state == "duplicate" and result.order_id:
+        staff_order_workflow.schedule(bot, result.order_id)
+        return
+    if result.state != "created":
+        return
+    order_id, user_id, product_id, price, promo, name = (result.order_id, result.user_id,
+        result.product_id, result.price, result.promo, result.name)
+    staff_order_workflow.schedule(bot, order_id)
     try:
         await state_for(user_id).clear()
     except Exception:
@@ -1437,7 +1474,11 @@ async def cb_platega_check(call):
         await call.answer("Платёж не найден", show_alert=True)
         return
     if tx[5] == "paid":
-        await call.answer("Оплата уже принята, заказ оформлен ✅", show_alert=True)
+        if tx[6]:
+            await call.answer("Оплата уже принята, заказ оформлен ✅", show_alert=True)
+        else:
+            await finalize_platega(tx_id)
+            await call.answer("Платёж требует ручной сверки, не оплачивай повторно", show_alert=True)
         return
     try:
         status = await platega.get_status(tx_id)
@@ -1447,7 +1488,12 @@ async def cb_platega_check(call):
         return
     if status in ("CONFIRMED", "CANCELED"):
         await apply_platega_status(tx_id, status)
-        await call.answer()
+        current = await db.pg_get(tx_id)
+        if current and current[5] == "pending" and await asyncio.to_thread(
+                money_intake.requires_review, config.DB_PATH, "platega", tx_id):
+            await call.answer("Платёж требует ручной сверки. Не оплачивай повторно.", show_alert=True)
+        else:
+            await call.answer()
         return
     await call.answer("Оплата пока не поступила. Если уже оплатил, подожди минуту и нажми снова", show_alert=True)
 
@@ -1487,6 +1533,7 @@ async def cb_pay_paid(call, state):
     order_id = await db.create_order(user_id, data["product_id"], name, final_price, status="pending")
     if data["product_id"] < 0:
         await db.cart_clear(user_id)
+    staff_order_workflow.schedule(bot, order_id)
     await show(
         user_id,
         f"Заявка №{order_id} на «{name}» отправлена продавцу 📨\n"
@@ -1514,17 +1561,29 @@ async def cb_order_ok(call):
     if not is_admin(call.from_user.id):
         await call.answer("Только для админа", show_alert=True)
         return
-    order_id = int(call.data.split(":")[1])
+    try:
+        parts = call.data.split(":")
+        if len(parts) != 2:
+            raise ValueError("invalid callback format")
+        order_id = int(parts[1])
+    except ValueError:
+        await call.answer("Неверный номер заказа", show_alert=True)
+        return
     order = await db.get_order(order_id)
     if not order or order[5] != "pending":
         await call.answer("Заказ уже обработан", show_alert=True)
         return
     _, buyer_id, product_id, product_name, price, _ = order
 
-    await db.decrement_stock(product_id)
-    await db.set_order_status(order_id, "confirmed")
+    if not await db.confirm_pending_order(order_id):
+        await call.answer("Заказ уже обработан", show_alert=True)
+        return
+    staff_order_workflow.schedule(bot, order_id)
 
-    await call.message.edit_text(call.message.text + "\n\n✅ Принято", reply_markup=order_paid_admin_kb(order_id))
+    try:
+        await call.message.edit_text((call.message.text or "") + "\n\n✅ Принято", reply_markup=order_paid_admin_kb(order_id))
+    except Exception:
+        logging.warning("Не удалось обновить старую карточку заказа %s", order_id)
     try:
         await bot.send_message(
             buyer_id,
@@ -1545,14 +1604,27 @@ async def cb_order_no(call):
     if not is_admin(call.from_user.id):
         await call.answer("Только для админа", show_alert=True)
         return
-    order_id = int(call.data.split(":")[1])
+    try:
+        parts = call.data.split(":")
+        if len(parts) != 2:
+            raise ValueError("invalid callback format")
+        order_id = int(parts[1])
+    except ValueError:
+        await call.answer("Неверный номер заказа", show_alert=True)
+        return
     order = await db.get_order(order_id)
     if not order or order[5] != "pending":
         await call.answer("Заказ уже обработан", show_alert=True)
         return
     _, buyer_id, product_id, product_name, price, _ = order
-    await db.set_order_status(order_id, "rejected")
-    await call.message.edit_text(call.message.text + "\n\n❌ Отклонено")
+    if not await db.reject_pending_order(order_id):
+        await call.answer("Заказ уже обработан", show_alert=True)
+        return
+    staff_order_workflow.schedule(bot, order_id)
+    try:
+        await call.message.edit_text((call.message.text or "") + "\n\n❌ Отклонено")
+    except Exception:
+        logging.warning("Не удалось обновить старую карточку заказа %s", order_id)
     try:
         await bot.send_message(
             buyer_id,
@@ -1570,7 +1642,14 @@ async def cb_order_cancel(call):
         await call.answer("Только для админа", show_alert=True)
         return
     parts = call.data.split(":")
-    order_id = int(parts[1])
+    if len(parts) != 2 and (len(parts) != 3 or parts[2] != "yes"):
+        await call.answer("Некорректная команда", show_alert=True)
+        return
+    try:
+        order_id = int(parts[1])
+    except ValueError:
+        await call.answer("Неверный номер заказа", show_alert=True)
+        return
     order = await db.get_order(order_id)
     if not order or order[5] not in ("pending", "confirmed") or await db.order_is_delivered(order_id):
         await call.answer("Этот заказ уже нельзя отменить", show_alert=True)
@@ -1581,12 +1660,18 @@ async def cb_order_cancel(call):
         await call.message.reply("Точно отменить? Деньги сами не вернутся.", reply_markup=kb)
         await call.answer()
         return
-    await db.set_order_status(order_id, "cancelled")
+    if not await db.cancel_active_order(order_id):
+        await call.answer("Этот заказ уже нельзя отменить", show_alert=True)
+        return
+    staff_order_workflow.schedule(bot, order_id)
     try:
         await bot.send_message(order[1], f"❌ Заказ №{order_id} отменён. По вопросам напиши в поддержку.")
     except Exception:
         pass
-    await call.message.edit_text(f"Заказ №{order_id} отменён")
+    try:
+        await call.message.edit_text(f"Заказ №{order_id} отменён")
+    except Exception:
+        logging.warning("Не удалось обновить старую карточку заказа %s", order_id)
     await call.answer()
 
 
@@ -1600,6 +1685,7 @@ async def deliver_order(order_id):
         return False, "Этот заказ уже выдан"
     if status != "confirmed" or not await db.set_order_delivered(order_id):
         return False, "Заказ ещё не оплачен или уже обработан"
+    staff_order_workflow.schedule(bot, order_id)
     try:
         await offer_review(buyer_id, order_id, product_name)
         return True, "Отмечено, попросил покупателя оставить отзыв"
@@ -1612,7 +1698,14 @@ async def cb_order_delivered(call):
     if not is_admin(call.from_user.id):
         await call.answer("Только для админа", show_alert=True)
         return
-    order_id = int(call.data.split(":")[1])
+    try:
+        parts = call.data.split(":")
+        if len(parts) != 2:
+            raise ValueError("invalid callback format")
+        order_id = int(parts[1])
+    except ValueError:
+        await call.answer("Неверный номер заказа", show_alert=True)
+        return
     order = await db.get_order(order_id)
     if not order:
         await call.answer("Заказ не найден", show_alert=True)
@@ -1624,6 +1717,7 @@ async def cb_order_delivered(call):
     if status != "confirmed" or not await db.set_order_delivered(order_id):
         await call.answer("Заказ ещё не оплачен или уже обработан", show_alert=True)
         return
+    staff_order_workflow.schedule(bot, order_id)
     try:
         await call.message.edit_text(
             (call.message.text or f"Заказ №{order_id}") + "\n\n📦 Выдано, покупателю отправил просьбу об отзыве",
@@ -1640,7 +1734,14 @@ async def cb_order_delivered(call):
 
 @router.callback_query(F.data.startswith("order_done:"))
 async def cb_order_done(call):
-    order_id = int(call.data.split(":")[1])
+    try:
+        parts = call.data.split(":")
+        if len(parts) != 2:
+            raise ValueError("invalid callback format")
+        order_id = int(parts[1])
+    except ValueError:
+        await call.answer("Неверный номер заказа", show_alert=True)
+        return
     order = await db.get_order(order_id)
     if not order or order[1] != call.from_user.id:
         await call.answer("Это не твой заказ", show_alert=True)
@@ -1657,7 +1758,10 @@ async def cb_order_done(call):
             show_alert=True,
         )
         return
-    await db.set_order_status(order_id, "completed")
+    if not await db.complete_delivered_order(order_id, call.from_user.id):
+        await call.answer("Этот заказ уже обработан", show_alert=True)
+        return
+    staff_order_workflow.schedule(bot, order_id)
     await show(
         call.from_user.id,
         "Отлично, заказ закрыт ✅ Спасибо за покупку!\n"
@@ -1950,28 +2054,47 @@ async def handle_buyer_chat(message, state):
 
 @router.pre_checkout_query()
 async def process_pre_checkout(pre_checkout_query):
-    await pre_checkout_query.answer(ok=True)
+    try:
+        ok = await asyncio.to_thread(
+            money_intake.reserve_stars, config.DB_PATH,
+            pre_checkout_query.invoice_payload, pre_checkout_query.from_user.id,
+            pre_checkout_query.currency, pre_checkout_query.total_amount,
+            pre_checkout_query.id)
+    except Exception:
+        logging.exception("Stars: ошибка проверки счёта")
+        ok = False
+    if ok:
+        await pre_checkout_query.answer(ok=True)
+    else:
+        await pre_checkout_query.answer(ok=False, error_message="Счёт устарел или недоступен. Создайте новый заказ.")
 
 
 @router.message(F.successful_payment)
 async def process_successful_payment(message):
     payment = message.successful_payment
-    payload = payment.invoice_payload
     user_id = message.from_user.id
     username = message.from_user.username or message.from_user.first_name
-    if not payload.startswith("order:"):
+    try:
+        result = await asyncio.to_thread(
+            money_intake.accept_stars, config.DB_PATH, payment.invoice_payload,
+            user_id, payment.currency, payment.total_amount,
+            payment.telegram_payment_charge_id, roll_case_name)
+    except Exception:
+        logging.exception("Stars: не удалось записать успешный платёж; остановлено без повторного заказа")
         return
-    _, product_id, price, promo = payload.split(":")
-    product_id = int(product_id)
-    price = int(price)
-    p = await resolve_product(product_id)
-    name = roll_case_name(p[1] if p else "товар")
+    if result.state == "review":
+        if result.new_review:
+            logging.warning("Платёж Stars требует ручной сверки (%s); см. payment_intake_review", result.reason)
+        return
+    if result.state == "duplicate" and result.order_id:
+        staff_order_workflow.schedule(bot, result.order_id)
+        return
+    if result.state != "created":
+        return
+    order_id, product_id, price, promo, name = (result.order_id, result.product_id,
+        result.price, result.promo, result.name)
     stars = payment.total_amount
-
-    order_id = await db.create_order(user_id, product_id, name, price, status="confirmed")
-    await db.decrement_stock(product_id)
-    if product_id < 0:
-        await db.cart_clear(user_id)
+    staff_order_workflow.schedule(bot, order_id)
     promo_note = f" (промокод {promo})" if promo != "-" else ""
     await show(
         user_id,
@@ -3468,8 +3591,8 @@ async def no_review_loop():
 
 
 async def offer_review(buyer_id, order_id, product_name):
-    """Товар выдан: закрываем заказ и сразу просим отзыв."""
-    await db.set_order_status(order_id, "completed")
+    """Товар уже атомарно выдан и закрыт; только уведомляем покупателя."""
+    staff_order_workflow.schedule(bot, order_id)
     await review_wait_start(order_id)
     await bot.send_message(
         buyer_id,
@@ -3525,6 +3648,12 @@ async def main():
     except Exception:
         logging.exception("проверка копии базы не удалась")
     await db.init_db()
+    try:
+        n = await asyncio.to_thread(money_intake.audit_legacy_unlinked, config.DB_PATH)
+        if n:
+            logging.warning("Добавлено %s старых платежей Platega без привязки заказа в payment_intake_review", n)
+    except Exception:
+        logging.exception("Не удалось проверить очередь старых платежей для сверки")
     await db.seed_products_if_empty()
     await db.migrate_catalog_prices_and_clash()
     await db.normalize_saved_texts()
@@ -3546,6 +3675,7 @@ async def main():
         await web_api.start(bot=bot, is_open=is_shop_open, is_admin=is_admin, admin_ids=admin_ids,
                             bot_link=bot_link, apply_status=apply_platega_status, publish_review=publish_review,
                             deliver_order=deliver_order, send_notice=send_post_pay_notice,
+                            staff_card_refresh=lambda oid: staff_order_workflow.schedule(bot, oid),
                             broadcast_start=broadcast_start, invoice_link=make_invoice_link, broadcast_status=lambda: dict(BCAST))
         await _theme_release(bot, auto=False)
     except Exception:

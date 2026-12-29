@@ -597,6 +597,81 @@ async def set_order_status(order_id, status):
         await db.commit()
 
 
+async def confirm_pending_order(order_id):
+    """Claim manual confirmation and deduct stock in the same SQLite transaction.
+
+    Existing manual purchase rules (unlimited stock and clamping to zero) are
+    unchanged. A competing confirmation/cancellation either wins the same
+    database write lock or observes the committed result; it cannot deduct twice.
+    """
+    import json
+    async with aiosqlite.connect(DB_PATH) as con:
+        await con.execute("BEGIN IMMEDIATE")
+        row = await (await con.execute(
+            "SELECT product_id FROM orders WHERE order_id=? AND status='pending' "
+            "AND COALESCE(delivered,0)=0", (order_id,)
+        )).fetchone()
+        if row is None:
+            await con.rollback()
+            return False
+        product_id = row[0]
+        if product_id < 0:
+            snap = await (await con.execute(
+                "SELECT items FROM cart_snaps WHERE snap_id=?", (-product_id,)
+            )).fetchone()
+            for pid, _name, _price, qty in (json.loads(snap[0]) if snap else []):
+                await con.execute(
+                    "UPDATE products SET stock=MAX(stock-?,0) WHERE product_id=? AND stock>0",
+                    (qty, pid)
+                )
+        else:
+            await con.execute(
+                "UPDATE products SET stock=stock-1 WHERE product_id=? AND stock>0", (product_id,)
+            )
+        cur = await con.execute(
+            "UPDATE orders SET status='confirmed' WHERE order_id=? AND status='pending' "
+            "AND COALESCE(delivered,0)=0", (order_id,)
+        )
+        if cur.rowcount != 1:
+            await con.rollback()
+            return False
+        await con.commit()
+        return True
+
+
+async def reject_pending_order(order_id):
+    """Only an undelivered pending order can be rejected."""
+    async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute(
+            "UPDATE orders SET status='rejected' WHERE order_id=? AND status='pending' "
+            "AND COALESCE(delivered,0)=0", (order_id,)
+        )
+        await con.commit()
+        return cur.rowcount == 1
+
+
+async def cancel_active_order(order_id):
+    """Legacy cancellation does not refund money. Staff refund is a separate workflow."""
+    async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute(
+            "UPDATE orders SET status='cancelled' WHERE order_id=? "
+            "AND status IN ('pending','confirmed') AND COALESCE(delivered,0)=0", (order_id,)
+        )
+        await con.commit()
+        return cur.rowcount == 1
+
+
+async def complete_delivered_order(order_id, buyer_id):
+    """Close an already-delivered legacy order exactly once, with owner verification."""
+    async with aiosqlite.connect(DB_PATH) as con:
+        cur = await con.execute(
+            "UPDATE orders SET status='completed' WHERE order_id=? AND user_id=? "
+            "AND status='confirmed' AND COALESCE(delivered,0)=1", (order_id, buyer_id)
+        )
+        await con.commit()
+        return cur.rowcount == 1
+
+
 async def create_topup(user_id, amount, method="card", status="pending"):
     async with aiosqlite.connect(DB_PATH) as db:
         cur = await db.execute(
@@ -719,7 +794,7 @@ async def order_is_delivered(order_id):
 async def set_order_delivered(order_id):
     async with aiosqlite.connect(DB_PATH) as db:
         cur = await db.execute(
-            "UPDATE orders SET delivered = 1 WHERE order_id = ? AND status = 'confirmed' AND COALESCE(delivered, 0) = 0",
+            "UPDATE orders SET delivered = 1, status = 'completed' WHERE order_id = ? AND status = 'confirmed' AND COALESCE(delivered, 0) = 0",
             (order_id,),
         )
         await db.commit()
