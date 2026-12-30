@@ -3641,6 +3641,9 @@ async def keepalive_loop():
 
 
 async def main():
+    if os.getenv("PHONKER_MIGRATION_GUARD") == "1":
+        import migration_guard
+        await migration_guard.recover_required(bot, config.DB_PATH, config.ADMIN_IDS, dbsafe)
     restored = None
     try:
         dbsafe.adopt_legacy_db(config.DB_PATH)
@@ -3659,7 +3662,7 @@ async def main():
     await db.normalize_saved_texts()
     await db.seed_default_settings()
     await db.sync_catalog(config.BASE_CATEGORIES, config.BASE_PRODUCTS, config.REMOVED_CATEGORIES, config.REMOVED_PRODUCTS)
-    await bot.delete_webhook(drop_pending_updates=True)
+    await bot.delete_webhook(drop_pending_updates=False)
     me = await bot.get_me()
     BOT_LINK["url"] = f"https://t.me/{me.username}"
     logging.info("Токен принят. Бот @%s подключён к Telegram, начинаю получать сообщения.", me.username)

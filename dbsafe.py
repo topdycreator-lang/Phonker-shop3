@@ -15,12 +15,12 @@ MSK = timezone(timedelta(hours=3))
 BACKUP_PREFIX = "shop_backup_"
 REF_LANG = "eo"            # служебный язык: описание на нём обычные пользователи не видят
 REF_PREFIX = "dbref1|"
-CHECK_EVERY = 60           # проверяем базу раз в минуту
-QUICK_GAP = 120            # после новых заказов/отзывов копия не чаще раза в 2 минуты
-FULL_GAP = 6 * 3600        # всем админам - не реже раза в 6 часов, если что-то менялось
+CHECK_EVERY = 2            # detect committed changes quickly
+QUICK_GAP = 15             # coalesce bursts; minimum interval between attempts
+RETRY_GAP = 30             # do not flood Telegram when unavailable
 
 
-_LAST = {}   # последняя отправленная копия: chat, msg, n
+_SEND_LOCK = asyncio.Lock()  # serialize snapshots and reference updates
 
 
 def _run(fn, *args):
@@ -70,7 +70,7 @@ def signature(path):
 
 
 def make_copy(src_path, dst_path):
-    src = sqlite3.connect(src_path)
+    src = _open_ro(src_path)
     out = sqlite3.connect(dst_path)
     try:
         src.backup(out)
@@ -247,22 +247,31 @@ async def restore_if_empty(bot, db_path, admin_ids):
 # ---------- отправка копий ----------
 
 async def send_backup(bot, db_path, admin_ids, reason, *, everyone=True, silent=True,
-                      set_ref=True, allow_empty=False):
-    """Шлёт копию базы админам. True, если хоть кому-то ушло.
-    Пустую базу не сохраняем, чтобы не затереть хорошую копию."""
-    c = await _run(counts, db_path)
-    if not allow_empty and (not c or (c["users"] == 0 and c["orders"] == 0)):
-        return False
-    stamp = datetime.now(MSK).strftime("%Y-%m-%d_%H-%M")
-    fd,tmp=tempfile.mkstemp(prefix=f"{BACKUP_PREFIX}{stamp}_",suffix=".db");os.close(fd)
-    await _run(make_copy, db_path, tmp)
-    users = c["users"] if c else 0
-    orders = c["orders"] if c else 0
-    caption = (f"💾 {reason}\nПользователей: {users}, заказов: {orders}\n"
-               "Сохрани этот файл - это копия всей базы.")
-    file_id = None
-    sent_any = False
+                      set_ref=True, allow_empty=False, require_all=False):
+    """Serialize sends so older snapshots cannot overwrite newer references."""
+    async with _SEND_LOCK:
+        return await _send_backup(bot, db_path, admin_ids, reason, everyone=everyone,
+                                  silent=silent, set_ref=set_ref, allow_empty=allow_empty, require_all=require_all)
+
+
+async def _send_backup(bot, db_path, admin_ids, reason, *, everyone=True, silent=True,
+                       set_ref=True, allow_empty=False, require_all=False):
+    """Send consistent snapshots, acknowledging only after the reference is saved."""
+    # Snapshot before counting, so captions always describe the uploaded file.
+    stamp = datetime.now(MSK).strftime("%Y-%m-%d_%H-%M-%S")
+    fd, tmp = tempfile.mkstemp(prefix=f"{BACKUP_PREFIX}{stamp}_", suffix=".db")
+    os.close(fd)
     try:
+        await _run(make_copy, db_path, tmp)
+        c = await _run(check_backup, tmp)
+        if not c or (not allow_empty and c["users"] == 0 and c["orders"] == 0):
+            return False
+        caption = (f"💾 {reason}\nПользователей: {c['users']}, заказов: {c['orders']}\n"
+                   "Сохрани этот файл - это копия всей базы.")
+        file_id = None
+        sent_any = False
+        delivered = set()
+        ref_saved = not set_ref
         for admin_id in admin_ids:
             try:
                 doc = file_id or FSInputFile(tmp, filename=os.path.basename(tmp))
@@ -270,51 +279,95 @@ async def send_backup(bot, db_path, admin_ids, reason, *, everyone=True, silent=
             except Exception:
                 logging.exception("копия базы не ушла админу %s", admin_id)
                 continue
+            sent_any = True
+            delivered.add(admin_id)
             if file_id is None:
                 file_id = msg.document.file_id
-                if set_ref:
-                    await save_ref(bot, admin_id, msg.message_id, file_id)
-                    prev = _LAST.get("prev")
-                    now_n = users + orders
-                    # старую копию удаляем, чтобы чат не засорялся (только если новая не меньше по данным)
-                    if prev and prev[0] == admin_id and now_n >= prev[2]:
-                        try:
-                            await bot.delete_message(chat_id=prev[0], message_id=prev[1])
-                        except Exception:
-                            pass
-                    _LAST["prev"] = (admin_id, msg.message_id, now_n)
-            sent_any = True
-            if not everyone:
+            if set_ref and not ref_saved:
+                ref_saved = await save_ref(bot, admin_id, msg.message_id, file_id)
+            # Never delete the previous good snapshot, even after a successful send.
+            if not everyone and ref_saved:
                 break
+        return sent_any and ref_saved and (not require_all or delivered == set(admin_ids))
     finally:
         try:
             os.remove(tmp)
         except OSError:
             pass
-    return sent_any
+
+
+class BackupWatch:
+    """Track every commit, including changes that leave all row counts unchanged."""
+    def __init__(self, path):
+        self.path = path
+        self.con = None
+        self.identity = None
+        self.version = None
+        self.generation = 0
+
+    def close(self):
+        if self.con is not None:
+            self.con.close()
+        self.con = None
+        self.identity = self.version = None
+
+    def poll(self):
+        try:
+            st = os.stat(self.path)
+            identity = (st.st_dev, st.st_ino)
+            if self.con is None or identity != self.identity:
+                self.close()
+                self.con = _open_ro(self.path)
+                self.con.execute("PRAGMA busy_timeout=100")
+                self.identity = identity
+            version = self.con.execute("PRAGMA data_version").fetchone()[0]
+            if self.version is None or version != self.version:
+                self.generation += 1
+                self.version = version
+            return self.generation
+        except (OSError, sqlite3.Error):
+            self.close()
+            return None
+
+
+def configured_backup_recipients(admin_ids):
+    """Only explicit existing admins may receive the complete database."""
+    admins = tuple(dict.fromkeys(int(a) for a in admin_ids))
+    override = os.getenv("PHONKER_BACKUP_RECIPIENTS", "").strip()
+    if not override:
+        return admins[:1]
+    recipients = tuple(dict.fromkeys(int(a.strip()) for a in override.split(",") if a.strip()))
+    if not recipients or any(a not in admins for a in recipients):
+        raise RuntimeError("Backup recipients must be existing configured administrators")
+    return recipients
 
 
 async def backup_loop(bot, db_path, admin_ids):
-    """Первая копия сразу после запуска, потом после новых заказов/отзывов и раз в 6 часов."""
-    await asyncio.sleep(90)
-    last_sig = None
-    last_time = 0.0
-    while True:
-        try:
-            sig = await _run(signature, db_path)
-            if sig and (sig[0] + sig[1]) > 0:
-                now = time.time()
-                mode = None
-                if last_sig is None:
-                    mode, reason = "first", "Копия базы после запуска бота"
-                elif sig[1:] != last_sig[1:] and now - last_time >= QUICK_GAP:
-                    mode, reason = "first", "Копия базы"
-                elif sig != last_sig and now - last_time >= FULL_GAP:
-                    mode, reason = "first", "Автокопия базы"
-                if mode:
-                    ok = await send_backup(bot, db_path, admin_ids, reason, everyone=False)
+    """Snapshot on startup and after committed changes; retry until acknowledged.
+    Bursts are combined in one consistent snapshot; no older backups are deleted.
+    """
+    recipients = configured_backup_recipients(admin_ids)
+    watch = BackupWatch(db_path)
+    saved_generation = None
+    next_attempt = 0.0
+    try:
+        while True:
+            try:
+                generation = watch.poll()
+                now = time.monotonic()
+                if generation is not None and generation != saved_generation and now >= next_attempt:
+                    reason = ("Копия базы после запуска бота" if saved_generation is None
+                              else "Автокопия после изменения базы")
+                    next_attempt = now + RETRY_GAP
+                    ok = await send_backup(bot, db_path, recipients, reason, everyone=True, require_all=True)
                     if ok:
-                        last_sig, last_time = sig, now
-        except Exception:
-            logging.exception("auto backup failed")
-        await asyncio.sleep(CHECK_EVERY)
+                        saved_generation = generation
+                        next_attempt = time.monotonic() + QUICK_GAP
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logging.exception("auto backup failed")
+                next_attempt = time.monotonic() + RETRY_GAP
+            await asyncio.sleep(CHECK_EVERY)
+    finally:
+        watch.close()
