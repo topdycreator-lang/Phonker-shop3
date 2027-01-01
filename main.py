@@ -967,8 +967,6 @@ def build_pay_notice_text(urls):
         return f'<a href="{html.escape(u, quote=True)}">{label}</a>' if u else label
 
     return (
-        "❗️ <b>Перед покупкой обязательно проверьте</b> ❗️:\n"
-        f"• Можно ли донатить на ваш аккаунт - {link('account_check', 'проверка аккаунта')}.\n\n"
         "По желанию можете ознакомиться:\n"
         f"• {link('terms', 'Пользовательское соглашение')}.\n"
         f"• {link('privacy', 'Политика конфиденциальности')}.\n\n"

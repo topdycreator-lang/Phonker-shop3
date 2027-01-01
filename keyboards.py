@@ -427,6 +427,8 @@ DOC_TITLES = {
 def docs_kb(urls, back_cb="menu"):
     b = InlineKeyboardBuilder()
     for key, title in DOC_TITLES.items():
+        if key == "account_check":
+            continue
         if urls.get(key):
             b.button(text=title, url=urls[key])
         else:
@@ -444,7 +446,7 @@ def doc_back_kb(back_cb):
 
 def pay_notice_kb(urls):
     b = InlineKeyboardBuilder()
-    for key in ("account_check", "terms", "privacy"):
+    for key in ("terms", "privacy"):
         if urls.get(key):
             b.button(text=DOC_TITLES[key], url=urls[key])
         else:
